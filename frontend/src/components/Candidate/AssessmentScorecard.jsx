@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
+import axios from 'axios';
+import { getApiUrl } from '../../utils/api';
 import {
   CheckCircle, AlertTriangle, ShieldCheck, Target,
   TrendingUp, Award, Mail, Phone, MapPin, Globe,
-  GraduationCap, FolderGit2, History, Trash2
+  GraduationCap, FolderGit2, History, Trash2, Edit3, Save, X
 } from 'lucide-react';
 
 function CircularScoreBadge({ score, size = 112, strokeWidth = 9 }) {
@@ -46,8 +48,45 @@ function CircularScoreBadge({ score, size = 112, strokeWidth = 9 }) {
   );
 }
 
-export default function AssessmentScorecard({ profile, history = [], onDeleteProfile }) {
+export default function AssessmentScorecard({ profile, history = [], onDeleteProfile, onProfileUpdated }) {
   if (!profile) return null;
+
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [editForm, setEditForm] = useState({
+    name: profile.name || '',
+    location: profile.location || '',
+    experience_years: profile.experience_years ?? 0,
+    recommended_role: profile.recommended_role || '',
+    skills_csv: (profile.skills || []).join(', '),
+    certs_csv: (profile.certifications || []).join(', '),
+  });
+
+  const handleSaveEdits = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setSaveError('');
+    try {
+      const payload = {
+        name: editForm.name,
+        location: editForm.location,
+        experience_years: Number(editForm.experience_years) || 0,
+        recommended_role: editForm.recommended_role,
+        skills: editForm.skills_csv.split(',').map((s) => s.trim()).filter(Boolean),
+        certifications: editForm.certs_csv.split(',').map((s) => s.trim()).filter(Boolean),
+      };
+      const res = await axios.put(getApiUrl(`/api/candidates/profile/${profile.user_id}`), payload);
+      if (res.data?.profile && onProfileUpdated) {
+        onProfileUpdated(res.data.profile);
+      }
+      setEditing(false);
+    } catch (err) {
+      setSaveError(err.response?.data?.detail || 'Failed to save profile edits.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const hasResumeScore = typeof profile.resume_score === 'number';
   const hasAtsScore = typeof profile.ats_score === 'number';
@@ -168,20 +207,72 @@ export default function AssessmentScorecard({ profile, history = [], onDeletePro
             )}
           </div>
 
-          {onDeleteProfile && (
+          <div className="mt-5 flex flex-col gap-2">
             <button
               type="button"
-              onClick={onDeleteProfile}
-              className="mt-5 w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-gray-800 hover:border-rose-500/40 text-xs text-gray-400 hover:text-rose-400 transition-colors"
+              onClick={() => setEditing(!editing)}
+              className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-gray-900 border border-gray-700 hover:border-blue-500 text-xs font-medium text-gray-200 transition-colors"
             >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Remove This Analysis</span>
+              {editing ? <X className="w-3.5 h-3.5" /> : <Edit3 className="w-3.5 h-3.5" />}
+              <span>{editing ? 'Cancel Editing' : 'Edit & Verify Extracted Info'}</span>
             </button>
-          )}
+            {onDeleteProfile && (
+              <button
+                type="button"
+                onClick={onDeleteProfile}
+                className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-gray-800 hover:border-rose-500/40 text-xs text-gray-400 hover:text-rose-400 transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Remove This Analysis</span>
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* Right: Extracted Skills, Education & Projects */}
+        {/* Right: Extracted Skills, Education & Projects (or Edit Form) */}
         <div className="lg:col-span-2 p-6 rounded-2xl bg-[#111827] border border-gray-800 space-y-6">
+          {editing ? (
+            <form onSubmit={handleSaveEdits} className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-white">Verify &amp; Correct Extracted Profile</h3>
+                <span className="text-[11px] text-gray-400">Persists directly to your profile</span>
+              </div>
+              {saveError && (
+                <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs">{saveError}</div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">Full Name</label>
+                  <input type="text" value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-gray-900 border border-gray-700 text-xs text-white" />
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">Target Role</label>
+                  <input type="text" value={editForm.recommended_role} onChange={(e) => setEditForm({ ...editForm, recommended_role: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-gray-900 border border-gray-700 text-xs text-white" />
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">Location</label>
+                  <input type="text" value={editForm.location} onChange={(e) => setEditForm({ ...editForm, location: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-gray-900 border border-gray-700 text-xs text-white" />
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">Experience (Years)</label>
+                  <input type="number" step="0.5" min="0" value={editForm.experience_years} onChange={(e) => setEditForm({ ...editForm, experience_years: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-gray-900 border border-gray-700 text-xs text-white" />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs text-gray-400 mb-1">Skills (comma-separated)</label>
+                <textarea rows={2} value={editForm.skills_csv} onChange={(e) => setEditForm({ ...editForm, skills_csv: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-gray-900 border border-gray-700 text-xs text-white" />
+              </div>
+              <div>
+                <label className="block text-xs text-gray-400 mb-1">Certifications (comma-separated)</label>
+                <input type="text" value={editForm.certs_csv} onChange={(e) => setEditForm({ ...editForm, certs_csv: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-gray-900 border border-gray-700 text-xs text-white" />
+              </div>
+              <button type="submit" disabled={saving} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold">
+                <Save className="w-3.5 h-3.5" />
+                <span>{saving ? 'Saving...' : 'Save Verified Profile'}</span>
+              </button>
+            </form>
+          ) : (
+            <>
           <div>
             <div className="flex items-center justify-between gap-2 mb-3">
               <h3 className="text-sm font-bold text-white">Extracted Technical Skills ({skills.length})</h3>
@@ -250,6 +341,8 @@ export default function AssessmentScorecard({ profile, history = [], onDeletePro
               )}
             </div>
           </div>
+            </>
+          )}
         </div>
       </div>
 

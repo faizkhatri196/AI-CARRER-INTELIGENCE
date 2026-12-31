@@ -2,7 +2,7 @@ import uuid
 import re
 from typing import List, Optional
 from datetime import datetime
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Header
 from app.database.connection import db
 from app.models.schemas import (
     JobCreate, JobResponse, JobExtractRequest, JobExtractResponse,
@@ -13,14 +13,20 @@ from app.services.skill_inference import skill_engine
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 
 @router.post("", response_model=JobResponse)
-async def create_job(job: JobCreate):
+async def create_job(
+    job: JobCreate,
+    x_organization: Optional[str] = Header(default=None, alias="X-Organization")
+):
     job_id = str(uuid.uuid4())
     now = datetime.utcnow()
+    org = (x_organization or "Default").strip()
     
     job_doc = {
         "_id": job_id,
         "title": job.title,
         "department": job.department or "Engineering",
+        "organization": org,
+        "status": "active",
         "description": job.description,
         "seniority": job.seniority or "Mid-Level",
         "min_experience_years": float(job.min_experience_years or 0.0),
@@ -60,8 +66,19 @@ async def create_job(job: JobCreate):
     )
 
 @router.get("", response_model=List[JobResponse])
-async def list_jobs():
-    jobs_cursor = await db.jobs.find({}, sort=[("created_at", -1)])
+async def list_jobs(
+    x_organization: Optional[str] = Header(default=None, alias="X-Organization")
+):
+    query_filter = {}
+    if x_organization and x_organization.strip():
+        org_clean = x_organization.strip()
+        all_jobs = await db.jobs.find({}, sort=[("created_at", -1)])
+        jobs_cursor = [
+            j for j in all_jobs
+            if not j.get("organization") or j.get("organization") in (org_clean, "Default")
+        ]
+    else:
+        jobs_cursor = await db.jobs.find({}, sort=[("created_at", -1)])
     result = []
     for j in jobs_cursor:
         cand_count = await db.candidates.count_documents({"job_id": j.get("_id")})
@@ -133,6 +150,50 @@ async def get_job(job_id: str):
         candidate_count=cand_count,
         shortlisted_count=short_count
     )
+
+@router.post("/{job_id}/duplicate", response_model=JobResponse)
+async def duplicate_job(job_id: str):
+    orig = await db.jobs.find_one({"_id": job_id})
+    if not orig:
+        raise HTTPException(status_code=404, detail="Job opening not found.")
+    new_id = str(uuid.uuid4())
+    now = datetime.utcnow()
+    copy_doc = dict(orig)
+    copy_doc["_id"] = new_id
+    copy_doc["title"] = f"{orig.get('title', 'Role')} (Copy)"
+    copy_doc["status"] = "active"
+    copy_doc["created_at"] = now.isoformat()
+    copy_doc["candidate_count"] = 0
+    copy_doc["shortlisted_count"] = 0
+    await db.jobs.insert_one(copy_doc)
+    weights_data = copy_doc.get("scoring_weights") or {}
+    return JobResponse(
+        id=new_id,
+        title=copy_doc["title"],
+        department=copy_doc.get("department", "Engineering"),
+        description=copy_doc.get("description", ""),
+        seniority=copy_doc.get("seniority", "Mid-Level"),
+        min_experience_years=float(copy_doc.get("min_experience_years", 0.0)),
+        max_experience_years=float(copy_doc.get("max_experience_years", 10.0)),
+        required_skills=copy_doc.get("required_skills", []),
+        preferred_skills=copy_doc.get("preferred_skills", []),
+        education_requirements=copy_doc.get("education_requirements", ""),
+        location=copy_doc.get("location", "Remote"),
+        employment_type=copy_doc.get("employment_type", "Full-time"),
+        scoring_weights=ScoringWeightsConfig(**weights_data) if isinstance(weights_data, dict) else ScoringWeightsConfig(),
+        created_by=copy_doc.get("created_by", "recruiter"),
+        created_at=now,
+        candidate_count=0,
+        shortlisted_count=0,
+    )
+
+@router.patch("/{job_id}/status")
+async def update_job_status(job_id: str, status: str = Query(..., pattern="^(active|closed)$")):
+    orig = await db.jobs.find_one({"_id": job_id})
+    if not orig:
+        raise HTTPException(status_code=404, detail="Job opening not found.")
+    await db.jobs.update_one({"_id": job_id}, {"$set": {"status": status}})
+    return {"id": job_id, "status": status}
 
 @router.put("/{job_id}", response_model=JobResponse)
 async def update_job(job_id: str, job: JobCreate):

@@ -293,6 +293,10 @@ export default function CandidateDashboard({ user }) {
                   profile={profile}
                   history={history}
                   onDeleteProfile={handleDeleteProfile}
+                  onProfileUpdated={(updated) => {
+                    setProfile(updated);
+                    setSuccessMsg('Profile changes verified and saved.');
+                  }}
                 />
               )}
               {activeTab === 'capabilities' && <CapabilityExplorer profile={profile} />}

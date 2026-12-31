@@ -25,7 +25,7 @@ from app.database.connection import db
 from app.api.routes import (
     auth, jobs, screening, candidates,
     resume_studio, analytics, chatbot,
-    linkedin, ml_metrics
+    linkedin, ml_metrics, market
 )
 
 # Setup logging
@@ -76,6 +76,7 @@ app.include_router(analytics.router)
 app.include_router(chatbot.router)
 app.include_router(linkedin.router)
 app.include_router(ml_metrics.router)
+app.include_router(market.router)
 
 # Root & Health Endpoints for Production Deployment
 @app.get("/")

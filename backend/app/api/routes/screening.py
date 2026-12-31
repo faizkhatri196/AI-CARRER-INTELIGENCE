@@ -247,3 +247,79 @@ async def export_job_candidates_pdf(job_id: str):
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="screening_report_{job_id[:8]}.pdf"'}
     )
+
+ALLOWED_PIPELINE_STAGES = {
+    "New", "Screening", "Shortlisted", "Assessment",
+    "Interview", "Offer", "Hired", "Rejected", "Withdrawn"
+}
+
+class PipelineStageRequest(BaseModel):
+    stage: str
+    notes: Optional[str] = ""
+    updated_by: Optional[str] = "Recruiter"
+
+class InterviewScheduleRequest(BaseModel):
+    scheduled_at: str
+    interview_type: str = "Technical Interview"
+    interviewer: Optional[str] = "Hiring Team"
+    notes: Optional[str] = ""
+
+@router.patch("/candidates/{candidate_id}/stage")
+async def update_candidate_stage(candidate_id: str, body: PipelineStageRequest):
+    if body.stage not in ALLOWED_PIPELINE_STAGES:
+        raise HTTPException(status_code=400, detail=f"Invalid stage. Allowed: {sorted(ALLOWED_PIPELINE_STAGES)}")
+    cand = await db.candidates.find_one({"candidate_id": candidate_id})
+    if not cand:
+        raise HTTPException(status_code=404, detail="Candidate not found.")
+
+    now = datetime.utcnow().isoformat()
+    history = list(cand.get("stage_history") or [])
+    history.append({
+        "from_stage": cand.get("pipeline_stage", "New"),
+        "to_stage": body.stage,
+        "notes": (body.notes or "").strip(),
+        "updated_by": body.updated_by or "Recruiter",
+        "timestamp": now,
+    })
+
+    await db.candidates.update_one(
+        {"candidate_id": candidate_id},
+        {"$set": {
+            "pipeline_stage": body.stage,
+            "stage_history": history,
+            "shortlisted": body.stage == "Shortlisted" or cand.get("shortlisted", False),
+        }}
+    )
+    await db.audit_logs.insert_one({
+        "action": "pipeline_stage_change",
+        "candidate_id": candidate_id,
+        "job_id": cand.get("job_id"),
+        "to_stage": body.stage,
+        "timestamp": now,
+    })
+    return {"candidate_id": candidate_id, "pipeline_stage": body.stage, "stage_history": history}
+
+@router.post("/candidates/{candidate_id}/interview")
+async def schedule_candidate_interview(candidate_id: str, body: InterviewScheduleRequest):
+    cand = await db.candidates.find_one({"candidate_id": candidate_id})
+    if not cand:
+        raise HTTPException(status_code=404, detail="Candidate not found.")
+    now = datetime.utcnow().isoformat()
+    interview_doc = {
+        "candidate_id": candidate_id,
+        "job_id": cand.get("job_id"),
+        "scheduled_at": body.scheduled_at,
+        "interview_type": body.interview_type,
+        "interviewer": body.interviewer or "Hiring Team",
+        "notes": (body.notes or "").strip(),
+        "created_at": now,
+    }
+    await db.interviews.insert_one(interview_doc)
+    interviews = list(cand.get("interviews") or [])
+    interview_doc_clean = {k: v for k, v in interview_doc.items() if k != "_id"}
+    interviews.append(interview_doc_clean)
+    await db.candidates.update_one(
+        {"candidate_id": candidate_id},
+        {"$set": {"interviews": interviews, "pipeline_stage": "Interview"}}
+    )
+    return {"message": "Interview scheduled.", "interview": interview_doc_clean}

@@ -42,7 +42,8 @@ export default function RecruiterDashboard({ user }) {
 
   const fetchJobs = async () => {
     try {
-      const res = await axios.get(getApiUrl('/api/jobs'));
+      const headers = user?.organization ? { 'X-Organization': user.organization } : {};
+      const res = await axios.get(getApiUrl('/api/jobs'), { headers });
       const jobList = res.data || [];
       setJobs(jobList);
       if (jobList.length > 0 && !selectedJob) {

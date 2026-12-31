@@ -1,5 +1,6 @@
 import os
 import re
+import uuid
 from typing import Dict, Any, List, Optional
 from datetime import datetime
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException
@@ -24,6 +25,48 @@ class DynamicRoadmapRequest(BaseModel):
     user_id: str
     target_role: Optional[str] = None
     target_level: Optional[str] = "SDE1"
+
+class ProfileUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    location: Optional[str] = None
+    experience_years: Optional[float] = None
+    skills: Optional[List[str]] = None
+    certifications: Optional[List[str]] = None
+    recommended_role: Optional[str] = None
+
+ALLOWED_APP_STATUSES = {"Saved", "Applied", "Assessment", "Interview", "Offer", "Rejected", "Withdrawn"}
+
+class ApplicationCreateRequest(BaseModel):
+    user_id: str
+    title: str
+    company: str
+    location: Optional[str] = "Remote"
+    original_url: Optional[str] = None
+    source: Optional[str] = "Manual / Live Search"
+    status: str = "Saved"
+    notes: Optional[str] = ""
+
+class ApplicationUpdateRequest(BaseModel):
+    status: Optional[str] = None
+    notes: Optional[str] = None
+
+def _extract_certifications(raw_text: str) -> List[str]:
+    cert_patterns = [
+        r"AWS Certified[^,\n]{0,60}",
+        r"Google Cloud[^,\n]{0,60}Certified[^,\n]{0,40}",
+        r"Microsoft Certified[^,\n]{0,60}",
+        r"Certified Kubernetes[^,\n]{0,50}",
+        r"TensorFlow Developer Certificate",
+        r"NPTEL[^,\n]{0,60}",
+        r"DeepLearning\.AI[^,\n]{0,60}",
+    ]
+    found = []
+    for pat in cert_patterns:
+        for m in re.findall(pat, raw_text, flags=re.IGNORECASE):
+            clean = m.strip(" .,-•")
+            if clean and clean.lower() not in {f.lower() for f in found}:
+                found.append(clean)
+    return found[:8]
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 
@@ -88,6 +131,19 @@ async def upload_candidate_resume(
     ), 96))
 
     suggested_companies = list({j["company_name"] for j in matching_market_jobs if j.get("company_name")})[:5]
+    certifications = _extract_certifications(parsed.raw_text)
+
+    extraction_provenance = {
+        "extraction_method": "PyPDF2 / python-docx + spaCy NER + Regex + Skill Taxonomy",
+        "verified_by_user": False,
+        "fields": {
+            "contact": {"confidence": "high" if (parsed.contact.email or parsed.contact.phone) else "low", "source": "header"},
+            "skills": {"confidence": "high" if parsed.explicit_skills else "low", "source": "taxonomy_match"},
+            "experience_years": {"confidence": "medium" if parsed.total_experience_years > 0 else "low", "source": "date_range_heuristic"},
+            "education": {"confidence": "medium" if parsed.education else "low", "source": "section_parser"},
+            "certifications": {"confidence": "medium" if certifications else "low", "source": "keyword_pattern"},
+        }
+    }
 
     profile_doc = {
         "user_id": user_id,
@@ -99,11 +155,13 @@ async def upload_candidate_resume(
         "github_url": parsed.contact.github_url,
         "linkedin_url": parsed.contact.linkedin_url,
         "skills": parsed.explicit_skills,
+        "certifications": certifications,
         "inferred_skills": [inf.model_dump() for inf in parsed.inferred_skills],
         "transferable_skills": [t.model_dump() for t in parsed.transferable_skills],
         "experience_years": parsed.total_experience_years,
         "education": [e.model_dump() for e in parsed.education],
         "projects": [p.model_dump() for p in parsed.projects],
+        "extraction_provenance": extraction_provenance,
         "predicted_level": predicted_level,
         "predicted_salary": predicted_salary_lpa,
         "recommended_role": recommended_role,
@@ -159,6 +217,98 @@ async def delete_candidate_profile(user_id: str):
         raise HTTPException(status_code=404, detail="No profile found to remove.")
     await db.profiles.delete_one({"user_id": user_id})
     return {"message": "Latest profile analysis removed."}
+
+@router.put("/profile/{user_id}")
+async def update_candidate_profile(user_id: str, updates: ProfileUpdateRequest):
+    profile = await db.profiles.find_one({"user_id": user_id}, sort=[("timestamp", -1)])
+    if not profile:
+        raise HTTPException(status_code=404, detail="No profile found to update.")
+
+    update_fields: Dict[str, Any] = {}
+    if updates.name is not None:
+        update_fields["name"] = updates.name.strip()
+    if updates.location is not None:
+        update_fields["location"] = updates.location.strip()
+    if updates.experience_years is not None:
+        update_fields["experience_years"] = max(0.0, float(updates.experience_years))
+    if updates.skills is not None:
+        cleaned = [skill_engine.normalize_skill(s.strip()) for s in updates.skills if s.strip()]
+        update_fields["skills"] = list(dict.fromkeys(cleaned))
+    if updates.certifications is not None:
+        update_fields["certifications"] = [c.strip() for c in updates.certifications if c.strip()]
+    if updates.recommended_role is not None:
+        update_fields["recommended_role"] = updates.recommended_role.strip()
+
+    prov = profile.get("extraction_provenance") or {}
+    prov["verified_by_user"] = True
+    prov["verified_at"] = datetime.utcnow().isoformat()
+    update_fields["extraction_provenance"] = prov
+    update_fields["updated_at"] = datetime.utcnow().isoformat()
+
+    await db.profiles.update_one(
+        {"user_id": user_id, "timestamp": profile["timestamp"]},
+        {"$set": update_fields}
+    )
+    updated = await db.profiles.find_one({"user_id": user_id}, sort=[("timestamp", -1)])
+    if updated:
+        updated.pop("_id", None)
+    return {"message": "Profile verified and saved.", "profile": updated}
+
+@router.post("/applications")
+async def create_application(req: ApplicationCreateRequest):
+    if req.status not in ALLOWED_APP_STATUSES:
+        raise HTTPException(status_code=400, detail=f"Invalid status. Allowed: {sorted(ALLOWED_APP_STATUSES)}")
+    app_id = str(uuid.uuid4())
+    now = datetime.utcnow().isoformat()
+    doc = {
+        "app_id": app_id,
+        "user_id": req.user_id,
+        "title": req.title.strip(),
+        "company": req.company.strip(),
+        "location": (req.location or "Remote").strip(),
+        "original_url": req.original_url,
+        "source": req.source or "Manual",
+        "status": req.status,
+        "notes": (req.notes or "").strip(),
+        "created_at": now,
+        "updated_at": now,
+    }
+    await db.applications.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+@router.get("/applications/{user_id}")
+async def list_applications(user_id: str):
+    items = await db.applications.find({"user_id": user_id}, sort=[("updated_at", -1)])
+    for item in items:
+        item.pop("_id", None)
+    return {"applications": items}
+
+@router.patch("/applications/{app_id}")
+async def update_application(app_id: str, req: ApplicationUpdateRequest):
+    existing = await db.applications.find_one({"app_id": app_id})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Application record not found.")
+    updates: Dict[str, Any] = {"updated_at": datetime.utcnow().isoformat()}
+    if req.status is not None:
+        if req.status not in ALLOWED_APP_STATUSES:
+            raise HTTPException(status_code=400, detail=f"Invalid status. Allowed: {sorted(ALLOWED_APP_STATUSES)}")
+        updates["status"] = req.status
+    if req.notes is not None:
+        updates["notes"] = req.notes.strip()
+    await db.applications.update_one({"app_id": app_id}, {"$set": updates})
+    updated = await db.applications.find_one({"app_id": app_id})
+    if updated:
+        updated.pop("_id", None)
+    return updated
+
+@router.delete("/applications/{app_id}")
+async def delete_application(app_id: str):
+    existing = await db.applications.find_one({"app_id": app_id})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Application record not found.")
+    await db.applications.delete_one({"app_id": app_id})
+    return {"message": "Application removed."}
 
 @router.post("/analyze-job-match")
 async def analyze_specific_job_match(request: TargetJobMatchRequest):

@@ -14,6 +14,45 @@ export default function CandidateDetailModal({ candidate, jobId, onClose, onCand
   const [reviewNotes, setReviewNotes] = useState(candidate.human_override?.review_notes || '');
   const [savingOverride, setSavingOverride] = useState(false);
   const [overrideSaved, setOverrideSaved] = useState(false);
+  const [pipelineStage, setPipelineStage] = useState(candidate.pipeline_stage || 'New');
+  const [savingStage, setSavingStage] = useState(false);
+  const [interviewAt, setInterviewAt] = useState('');
+  const [interviewType, setInterviewType] = useState('Technical Interview');
+  const [interviewSaved, setInterviewSaved] = useState('');
+
+  const handleStageChange = async (newStage) => {
+    setPipelineStage(newStage);
+    setSavingStage(true);
+    try {
+      await axios.patch(getApiUrl(`/api/screening/candidates/${candidate.candidate_id}/stage`), {
+        stage: newStage,
+        notes: `Moved to ${newStage}`
+      });
+      onCandidateUpdated && onCandidateUpdated();
+    } catch (err) {
+      console.error('Stage update failed:', err);
+    } finally {
+      setSavingStage(false);
+    }
+  };
+
+  const handleScheduleInterview = async (e) => {
+    e.preventDefault();
+    if (!interviewAt) return;
+    try {
+      await axios.post(getApiUrl(`/api/screening/candidates/${candidate.candidate_id}/interview`), {
+        scheduled_at: interviewAt,
+        interview_type: interviewType,
+        interviewer: 'Hiring Team'
+      });
+      setPipelineStage('Interview');
+      setInterviewSaved('Interview scheduled.');
+      setInterviewAt('');
+      onCandidateUpdated && onCandidateUpdated();
+    } catch (err) {
+      console.error('Interview schedule failed:', err);
+    }
+  };
 
   const cat = candidate.category_scores || {};
 
@@ -211,6 +250,59 @@ export default function CandidateDetailModal({ candidate, jobId, onClose, onCand
                 </button>
               </div>
             </form>
+          </div>
+
+          {/* Recruitment Pipeline Stage & Interview Scheduling */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-gray-900/60 border border-gray-800 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <h4 className="text-xs font-bold text-gray-200 uppercase tracking-wider">Recruitment Pipeline &amp; Interview</h4>
+              <div className="flex items-center gap-2">
+                <label className="text-xs text-gray-400">Stage:</label>
+                <select
+                  value={pipelineStage}
+                  disabled={savingStage}
+                  onChange={(e) => handleStageChange(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-lg bg-gray-900 border border-gray-700 text-xs text-white"
+                >
+                  {['New', 'Screening', 'Shortlisted', 'Assessment', 'Interview', 'Offer', 'Hired', 'Rejected', 'Withdrawn'].map((st) => (
+                    <option key={st} value={st}>{st}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <form onSubmit={handleScheduleInterview} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end text-xs">
+              <div>
+                <label className="block text-gray-400 mb-1">Interview Date &amp; Time</label>
+                <input
+                  type="datetime-local"
+                  required
+                  value={interviewAt}
+                  onChange={(e) => setInterviewAt(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-gray-900 border border-gray-700 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-gray-400 mb-1">Round Type</label>
+                <select
+                  value={interviewType}
+                  onChange={(e) => setInterviewType(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-gray-900 border border-gray-700 text-white"
+                >
+                  <option value="Phone Screen">Phone Screen</option>
+                  <option value="Technical Interview">Technical Interview</option>
+                  <option value="System Design">System Design</option>
+                  <option value="Final Loop">Final Loop</option>
+                </select>
+              </div>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold min-h-[38px]"
+              >
+                Schedule Interview
+              </button>
+            </form>
+            {interviewSaved && <p className="text-xs text-emerald-400">{interviewSaved}</p>}
           </div>
         </div>
       </div>
