@@ -38,23 +38,64 @@ export default function MLEvaluationView() {
   const metrics = report.metrics || {};
   const cm = report.confusion_matrix || {};
   const importances = (report.feature_importances || []).slice(0, 10);
+  const baselines = report.baseline_comparison || [];
+  const latency = report.latency_ms || {};
 
   return (
     <div className="space-y-6">
       {/* Intro */}
-      <div className="p-4 sm:p-6 rounded-2xl bg-[#0f172a] border border-gray-800">
+      <div className="p-4 sm:p-6 rounded-2xl bg-[#111827] border border-gray-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-indigo-600/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 flex-shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-blue-600/10 border border-blue-500/20 flex items-center justify-center text-blue-400 flex-shrink-0">
             <Cpu className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-base font-bold text-white">Verifiable ML Model Intelligence & Explainability</h3>
+            <h3 className="text-base font-bold text-white">Model Evaluation &amp; Benchmark Laboratory</h3>
             <p className="text-xs text-gray-400">
-              Evaluated across 20 numerical and semantic features on held-out test splits. No fabricated benchmarks.
+              {report.model_name} ({report.model_version || 'v1.0'}) · {report.dataset_source || 'Group-split benchmark'}
             </p>
           </div>
         </div>
+        {latency.p50 !== undefined && (
+          <div className="text-xs text-gray-400 bg-gray-900 border border-gray-800 px-3 py-1.5 rounded-lg flex-shrink-0">
+            Latency: <strong className="text-white">{latency.p50}ms</strong> p50 · <strong className="text-white">{latency.p95}ms</strong> p95
+          </div>
+        )}
       </div>
+
+      {/* Ranking & Baseline Comparison Table */}
+      {baselines.length > 0 && (
+        <div className="p-4 sm:p-6 rounded-2xl bg-[#111827] border border-gray-800 overflow-x-auto">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-gray-300 mb-3">
+            Held-Out Ranking Baseline Comparison (GroupShuffleSplit)
+          </h4>
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-gray-800 text-gray-400">
+                <th className="py-2 pr-4 font-semibold">Model</th>
+                <th className="py-2 px-3 font-semibold">NDCG@5</th>
+                <th className="py-2 px-3 font-semibold">Recall@5</th>
+                <th className="py-2 pl-3 font-semibold">MRR</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-800/70">
+              {baselines.map((b, i) => (
+                <tr key={i} className="text-gray-200">
+                  <td className="py-2.5 pr-4 font-medium">{b.model}</td>
+                  <td className="py-2.5 px-3 font-mono">{b.ndcg_at_5}</td>
+                  <td className="py-2.5 px-3 font-mono">{b.recall_at_5}</td>
+                  <td className="py-2.5 pl-3 font-mono">{b.mrr}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {report.limitations && (
+            <p className="text-[11px] text-gray-400 mt-3 pt-3 border-t border-gray-800">
+              <strong>Methodology Note:</strong> {report.limitations}
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Primary Metrics Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">

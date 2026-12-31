@@ -245,6 +245,23 @@ async def update_candidate_profile(user_id: str, updates: ProfileUpdateRequest):
     update_fields["extraction_provenance"] = prov
     update_fields["updated_at"] = datetime.utcnow().isoformat()
 
+    # Recalculate matching jobs & missing skills in real-time when skills/role change
+    active_skills = update_fields.get("skills", profile.get("skills", []))
+    active_role = update_fields.get("recommended_role", profile.get("recommended_role", "Software Engineer"))
+    query_str = f"{active_role} {' '.join(active_skills)}"
+    refreshed_jobs = job_rag_retriever.retrieve_matching_jobs(query_str, top_k=6)
+    market_req = {
+        skill_engine.normalize_skill(s)
+        for j in refreshed_jobs
+        for s in j.get("skills_required", [])
+        if s
+    }
+    cand_lower = {s.lower() for s in active_skills}
+    update_fields["matching_jobs"] = refreshed_jobs
+    update_fields["missing_skills"] = [s for s in sorted(market_req) if s.lower() not in cand_lower][:6]
+    update_fields["match_percentage"] = int(min(max((len(active_skills) / max(len(market_req), 1)) * 100, 45), 96))
+    update_fields["model_version"] = "hybrid-gb-v1.0"
+
     await db.profiles.update_one(
         {"user_id": user_id, "timestamp": profile["timestamp"]},
         {"$set": update_fields}

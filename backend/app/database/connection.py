@@ -147,9 +147,10 @@ class ResilientDatabase:
         self.resumes = FallbackCollection(self, "resumes")
         self.applications = FallbackCollection(self, "applications")
         self.interviews = FallbackCollection(self, "interviews")
+        self.feedback = FallbackCollection(self, "feedback")
 
     def _load_local_db(self):
-        default_keys = ["users", "profiles", "chats", "jobs", "batches", "candidates", "shortlists", "audit_logs", "resumes", "applications", "interviews"]
+        default_keys = ["users", "profiles", "chats", "jobs", "batches", "candidates", "shortlists", "audit_logs", "resumes", "applications", "interviews", "feedback"]
         if os.path.exists(self.local_db_path):
             try:
                 with open(self.local_db_path, "r", encoding="utf-8") as f:
