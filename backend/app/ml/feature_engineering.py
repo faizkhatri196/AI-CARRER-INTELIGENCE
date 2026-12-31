@@ -54,7 +54,7 @@ class FeatureExtractor:
             mat = self.vectorizer.fit_transform([job_str, res_str])
             sim = float(cosine_similarity(mat[0:1], mat[1:2])[0][0])
         except Exception:
-            sim = 0.5
+            sim = 0.0
 
         # 4 & 5. Experience
         exp_years = float(resume.total_experience_years)

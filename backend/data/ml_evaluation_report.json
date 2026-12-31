@@ -1,15 +1,15 @@
 {
   "model_name": "CareerLens-Hybrid-GB-V1",
   "model_version": "hybrid-gb-v1.0",
-  "evaluated_at": "2026-12-31T11:56:39.127582+00:00",
+  "evaluated_at": "2026-12-31T17:55:41.823608+00:00",
   "dataset_source": "ai_job_market.csv (group-split by job_id, weak-supervision benchmark)",
   "sample_size": 3200,
   "train_size": 2560,
   "test_size": 640,
-  "train_seconds": 0.474,
+  "train_seconds": 0.99,
   "latency_ms": {
-    "p50": 0.368,
-    "p95": 0.623
+    "p50": 1.263,
+    "p95": 2.489
   },
   "metrics": {
     "precision": 0.9853,

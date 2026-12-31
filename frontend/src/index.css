@@ -6,8 +6,8 @@ html, body {
   margin: 0;
   padding: 0;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-  background-color: #090d16;
-  color: #e2e8f0;
+  background-color: #f8fafc;
+  color: #0f172a;
   overflow-x: hidden;
   max-width: 100vw;
   width: 100%;
@@ -22,7 +22,7 @@ button:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline: 2px solid #3b82f6;
+  outline: 2px solid #2563eb;
   outline-offset: 2px;
 }
 
@@ -32,11 +32,12 @@ select:focus-visible {
   min-width: 44px;
 }
 
-/* Clean SaaS surface */
+/* Clean Enterprise SaaS Card */
 .saas-card {
-  background-color: #111827;
-  border: 1px solid #1f2937;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
   border-radius: 1rem;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 /* Custom Scrollbars */
@@ -45,14 +46,14 @@ select:focus-visible {
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #090d16;
+  background: #f1f5f9;
 }
 ::-webkit-scrollbar-thumb {
-  background: #1f2937;
+  background: #cbd5e1;
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #374151;
+  background: #94a3b8;
 }
 
 /* Reduced motion preference */

@@ -146,9 +146,14 @@ class CandidateMatchResult(BaseModel):
     skills_coverage_percent: int
     evidence_strength_score: int
     strengths: List[str] = []
+    matched_requirements: List[str] = []
     missing_requirements: List[str] = []
     transferable_capabilities: List[str] = []
     recommendation: str  # "Strong Match", "Potential Match", "Partial Match", "Low Evidence"
+    mandatory_skills_met: bool = True
+    calculation_status: str = "ok"
+    confidence: str = "high"
+    limitations: List[str] = []
     fairness_anonymized_id: Optional[str] = None
 
 # ----------------- BATCH & RECRUITER -----------------

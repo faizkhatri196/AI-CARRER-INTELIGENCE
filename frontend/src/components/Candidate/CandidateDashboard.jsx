@@ -4,7 +4,7 @@ import { getApiUrl } from '../../utils/api';
 import {
   UploadCloud, FileText, CheckCircle, AlertCircle, Loader2,
   Sparkles, Compass, Map, Layers, Target, MessageSquare,
-  History, Trash2, RotateCcw
+  History, RotateCcw
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -73,19 +73,16 @@ export default function CandidateDashboard({ user }) {
       setError('Unsupported file format. Please upload a PDF, DOCX, or TXT resume.');
       return;
     }
-
     if (selected.size === 0) {
       setFile(null);
       setError('The selected file is empty.');
       return;
     }
-
     if (selected.size > MAX_FILE_BYTES) {
       setFile(null);
       setError('File exceeds the 10 MB limit. Please upload a smaller resume.');
       return;
     }
-
     setFile(selected);
   };
 
@@ -151,191 +148,222 @@ export default function CandidateDashboard({ user }) {
 
   const tabs = [
     { id: 'scorecard', label: 'Dashboard', icon: Target },
-    { id: 'capabilities', label: 'Skills Assessment', icon: Sparkles },
-    { id: 'roles', label: 'Career Recommendations', icon: Compass },
+    { id: 'capabilities', label: 'Skills & Gaps', icon: Sparkles },
+    { id: 'roles', label: 'Live Jobs & Tracker', icon: Compass },
     { id: 'match', label: 'Job Compatibility', icon: Layers },
-    { id: 'roadmap', label: 'Learning Roadmap', icon: Map },
+    { id: 'roadmap', label: 'Career Plan', icon: Map },
     { id: 'studio', label: 'Resume Studio', icon: FileText },
-    { id: 'linkedin', label: 'LinkedIn Inspector', icon: Compass },
+    { id: 'linkedin', label: 'LinkedIn Check', icon: Compass },
     { id: 'chat', label: 'Career Assistant', icon: MessageSquare }
   ];
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
-      {/* Resume Upload Header */}
-      <div className="p-5 sm:p-6 rounded-2xl bg-[#111827] border border-gray-800">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div>
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-blue-400">
-              Career Profile
-            </span>
-            <h1 className="text-xl sm:text-2xl font-bold text-white mt-1 break-words">
-              {profile ? `Welcome back, ${profile.name || user.name}` : `Welcome, ${user.name}`}
-            </h1>
-            <p className="text-xs sm:text-sm text-gray-400 mt-1 max-w-2xl">
-              Upload a resume (PDF, DOCX, or TXT up to 10 MB) to extract your skills, evaluate role compatibility, and identify skill gaps.
-            </p>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-            <label className="w-full sm:w-auto cursor-pointer flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-dashed border-gray-700 bg-gray-900 hover:bg-gray-800 hover:border-blue-500 text-xs font-medium text-gray-200 transition-colors min-h-[44px]">
-              <UploadCloud className="w-4 h-4 text-blue-400 flex-shrink-0" />
-              <span className="truncate max-w-[220px]">
-                {file ? file.name : 'Select Resume (PDF, DOCX, TXT)'}
+    <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <div className="flex flex-col lg:flex-row gap-6">
+        {/* Desktop Left Sidebar (Enterprise SaaS Navigation) */}
+        {profile && (
+          <aside className="hidden lg:flex flex-col w-60 flex-shrink-0 bg-white border border-slate-200 rounded-2xl p-3 h-fit sticky top-20 shadow-sm">
+            <div className="px-3 py-2 mb-2 border-b border-slate-100">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Candidate Menu
               </span>
-              <input
-                type="file"
-                accept=".pdf,.docx,.doc,.txt"
-                onChange={handleFileChange}
-                className="sr-only"
-              />
-            </label>
-
-            <button
-              type="button"
-              onClick={handleUpload}
-              disabled={uploading || !file}
-              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50 min-h-[44px]"
-            >
-              {uploading ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>{uploadProgress < 100 ? `Uploading ${uploadProgress}%` : 'Analyzing...'}</span>
-                </>
-              ) : (
-                <span>Analyze Resume</span>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Upload Progress Bar */}
-        {uploading && (
-          <div className="mt-4">
-            <div className="w-full bg-gray-800 h-1.5 rounded-full overflow-hidden">
-              <div
-                className="bg-blue-500 h-full transition-all duration-200"
-                style={{ width: `${Math.max(uploadProgress, 8)}%` }}
-              />
             </div>
-          </div>
+            <nav aria-label="Candidate sidebar" className="space-y-1">
+              {tabs.map((tab) => {
+                const Icon = tab.icon;
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors text-left ${
+                      active
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 flex-shrink-0" />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
         )}
 
-        {/* Error Banner with Retry */}
-        {error && (
-          <div role="alert" className="mt-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <AlertCircle className="w-4 h-4 flex-shrink-0 text-rose-400" />
-              <span className="break-words">{error}</span>
+        {/* Main Content Column */}
+        <div className="flex-1 min-w-0 space-y-6">
+          {/* Resume Upload Banner */}
+          <div className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div>
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-blue-600">
+                  Candidate Workspace
+                </span>
+                <h1 className="text-xl sm:text-2xl font-bold text-slate-900 mt-1 break-words">
+                  {profile ? `Welcome back, ${profile.name || user.name}` : `Welcome, ${user.name}`}
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-600 mt-1 max-w-2xl">
+                  Upload a resume (PDF, DOCX, or TXT up to 10 MB) to extract structured skills, verify fields, and match against live jobs.
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                <label className="w-full sm:w-auto cursor-pointer flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 hover:border-blue-500 text-xs font-medium text-slate-700 transition-colors min-h-[44px]">
+                  <UploadCloud className="w-4 h-4 text-blue-600 flex-shrink-0" />
+                  <span className="truncate max-w-[200px]">
+                    {file ? file.name : 'Select Resume (PDF, DOCX, TXT)'}
+                  </span>
+                  <input
+                    type="file"
+                    accept=".pdf,.docx,.doc,.txt"
+                    onChange={handleFileChange}
+                    className="sr-only"
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  onClick={handleUpload}
+                  disabled={uploading || !file}
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50 min-h-[44px] shadow-sm"
+                >
+                  {uploading ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>{uploadProgress < 100 ? `Uploading ${uploadProgress}%` : 'Analyzing...'}</span>
+                    </>
+                  ) : (
+                    <span>Analyze Resume</span>
+                  )}
+                </button>
+              </div>
             </div>
-            {file && (
-              <button
-                type="button"
-                onClick={handleUpload}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold text-xs"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Retry</span>
-              </button>
+
+            {uploading && (
+              <div className="mt-4 w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                <div
+                  className="bg-blue-600 h-full transition-all duration-200"
+                  style={{ width: `${Math.max(uploadProgress, 8)}%` }}
+                />
+              </div>
+            )}
+
+            {error && (
+              <div role="alert" className="mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0 text-rose-600" />
+                  <span className="break-words">{error}</span>
+                </div>
+                {file && (
+                  <button
+                    type="button"
+                    onClick={handleUpload}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 font-semibold text-xs"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Retry</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {successMsg && (
+              <div role="status" className="mt-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2">
+                <CheckCircle className="w-4 h-4 flex-shrink-0 text-emerald-600" />
+                <span>{successMsg}</span>
+              </div>
             )}
           </div>
-        )}
 
-        {/* Success Banner */}
-        {successMsg && (
-          <div role="status" className="mt-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 flex-shrink-0 text-emerald-400" />
-            <span>{successMsg}</span>
-          </div>
-        )}
-      </div>
+          {loadingProfile ? (
+            <div className="p-12 rounded-2xl bg-white border border-slate-200 text-center text-slate-500 flex flex-col items-center gap-3">
+              <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+              <span className="text-sm">Loading your career profile...</span>
+            </div>
+          ) : profile ? (
+            <div className="space-y-6">
+              {/* Mobile/Tablet Horizontal Navigation Tabs */}
+              <nav aria-label="Candidate mobile sections" className="flex lg:hidden items-center gap-1.5 overflow-x-auto pb-2 border-b border-slate-200 max-w-full">
+                {tabs.map((tab) => {
+                  const Icon = tab.icon;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors min-h-[40px] flex-shrink-0 ${
+                        activeTab === tab.id
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 flex-shrink-0" />
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
 
-      {loadingProfile ? (
-        <div className="p-12 rounded-2xl bg-[#111827] border border-gray-800 text-center text-gray-400 flex flex-col items-center gap-3">
-          <Loader2 className="w-6 h-6 animate-spin text-blue-400" />
-          <span className="text-sm">Loading your career profile...</span>
-        </div>
-      ) : profile ? (
-        <div className="space-y-6">
-          {/* Navigation Tabs */}
-          <nav aria-label="Candidate workspace sections" className="flex items-center gap-1.5 overflow-x-auto pb-2 border-b border-gray-800 max-w-full">
-            {tabs.map((tab) => {
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors min-h-[40px] flex-shrink-0 ${
-                    activeTab === tab.id
-                      ? 'bg-blue-600 text-white'
-                      : 'text-gray-400 hover:text-gray-200 hover:bg-gray-900'
-                  }`}
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={activeTab}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.15 }}
                 >
-                  <Icon className="w-3.5 h-3.5 flex-shrink-0" />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Active Tab Content */}
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={activeTab}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.15 }}
-            >
-              {activeTab === 'scorecard' && (
-                <AssessmentScorecard
-                  profile={profile}
-                  history={history}
-                  onDeleteProfile={handleDeleteProfile}
-                  onProfileUpdated={(updated) => {
-                    setProfile(updated);
-                    setSuccessMsg('Profile changes verified and saved.');
-                  }}
-                />
-              )}
-              {activeTab === 'capabilities' && <CapabilityExplorer profile={profile} />}
-              {activeTab === 'roles' && <RoleDiscoveryView profile={profile} />}
-              {activeTab === 'match' && <JobMatchAnalyzer profile={profile} />}
-              {activeTab === 'roadmap' && <LearningRoadmapView profile={profile} />}
-              {activeTab === 'studio' && <ResumeStudioView profile={profile} />}
-              {activeTab === 'linkedin' && <LinkedInInspectorView profile={profile} />}
-              {activeTab === 'chat' && <CareerChatbotDrawer profile={profile} />}
-            </motion.div>
-          </AnimatePresence>
-        </div>
-      ) : (
-        <div className="p-8 sm:p-12 rounded-2xl bg-[#111827] border border-gray-800 text-center max-w-2xl mx-auto">
-          <div className="w-12 h-12 rounded-xl bg-gray-900 border border-gray-800 flex items-center justify-center text-blue-400 mx-auto mb-4">
-            <FileText className="w-6 h-6" />
-          </div>
-          <h2 className="text-lg font-bold text-white">No Resume Analyzed Yet</h2>
-          <p className="text-xs sm:text-sm text-gray-400 mt-2 leading-relaxed">
-            Select your resume above to run NLP extraction, skill-gap analysis, job compatibility matching, and personalized learning recommendations.
-          </p>
-          {history.length > 0 && (
-            <div className="mt-6 pt-5 border-t border-gray-800 text-left">
-              <div className="flex items-center gap-2 text-xs font-semibold text-gray-300 mb-2">
-                <History className="w-3.5 h-3.5 text-gray-400" />
-                <span>Previous Analyses</span>
+                  {activeTab === 'scorecard' && (
+                    <AssessmentScorecard
+                      profile={profile}
+                      history={history}
+                      onDeleteProfile={handleDeleteProfile}
+                      onProfileUpdated={(updated) => {
+                        setProfile(updated);
+                        setSuccessMsg('Profile changes verified and matches refreshed.');
+                      }}
+                    />
+                  )}
+                  {activeTab === 'capabilities' && <CapabilityExplorer profile={profile} />}
+                  {activeTab === 'roles' && <RoleDiscoveryView profile={profile} />}
+                  {activeTab === 'match' && <JobMatchAnalyzer profile={profile} />}
+                  {activeTab === 'roadmap' && <LearningRoadmapView profile={profile} />}
+                  {activeTab === 'studio' && <ResumeStudioView profile={profile} />}
+                  {activeTab === 'linkedin' && <LinkedInInspectorView profile={profile} />}
+                  {activeTab === 'chat' && <CareerChatbotDrawer profile={profile} />}
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          ) : (
+            <div className="p-8 sm:p-12 rounded-2xl bg-white border border-slate-200 text-center max-w-2xl mx-auto shadow-sm">
+              <div className="w-12 h-12 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 mx-auto mb-4">
+                <FileText className="w-6 h-6" />
               </div>
-              <div className="space-y-2">
-                {history.slice(0, 3).map((item, idx) => (
-                  <div key={idx} className="flex items-center justify-between text-xs p-2.5 rounded-lg bg-gray-900 border border-gray-800 text-gray-300">
-                    <span className="truncate font-medium">{item.filename || 'Resume'}</span>
-                    <span className="text-gray-400 flex-shrink-0 ml-2">{item.recommended_role || 'Analyzed'}</span>
+              <h2 className="text-lg font-bold text-slate-900">No Resume Analyzed Yet</h2>
+              <p className="text-xs sm:text-sm text-slate-600 mt-2 leading-relaxed">
+                Select your resume above to run NLP extraction, skill-gap analysis, job compatibility matching, and live job discovery.
+              </p>
+              {history.length > 0 && (
+                <div className="mt-6 pt-5 border-t border-slate-200 text-left">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 mb-2">
+                    <History className="w-3.5 h-3.5 text-slate-400" />
+                    <span>Previous Analyses</span>
                   </div>
-                ))}
-              </div>
+                  <div className="space-y-2">
+                    {history.slice(0, 3).map((item, idx) => (
+                      <div key={idx} className="flex items-center justify-between text-xs p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-700">
+                        <span className="truncate font-medium">{item.filename || 'Resume'}</span>
+                        <span className="text-slate-500 flex-shrink-0 ml-2">{item.recommended_role || 'Analyzed'}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
-      )}
+      </div>
     </div>
   );
 }

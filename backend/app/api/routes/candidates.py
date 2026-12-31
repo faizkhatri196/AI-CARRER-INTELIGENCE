@@ -125,10 +125,9 @@ async def upload_candidate_resume(
         if s.lower() not in cand_skill_set
     ][:6]
 
-    # Calculate match percentage against market postings
-    match_percentage = int(min(max(
-        (len(parsed.explicit_skills) / max(len(market_required_skills), 1)) * 100, 45
-    ), 96))
+    # Calculate actual overlap percentage against matched market postings (no artificial 45% floor)
+    matched_market = [s for s in market_required_skills if s.lower() in cand_skill_set]
+    match_percentage = int(round((len(matched_market) / max(len(market_required_skills), 1)) * 100)) if market_required_skills else 0
 
     suggested_companies = list({j["company_name"] for j in matching_market_jobs if j.get("company_name")})[:5]
     certifications = _extract_certifications(parsed.raw_text)
@@ -259,7 +258,8 @@ async def update_candidate_profile(user_id: str, updates: ProfileUpdateRequest):
     cand_lower = {s.lower() for s in active_skills}
     update_fields["matching_jobs"] = refreshed_jobs
     update_fields["missing_skills"] = [s for s in sorted(market_req) if s.lower() not in cand_lower][:6]
-    update_fields["match_percentage"] = int(min(max((len(active_skills) / max(len(market_req), 1)) * 100, 45), 96))
+    matched_cnt = len([s for s in market_req if s.lower() in cand_lower])
+    update_fields["match_percentage"] = int(round((matched_cnt / max(len(market_req), 1)) * 100)) if market_req else 0
     update_fields["model_version"] = "hybrid-gb-v1.0"
 
     await db.profiles.update_one(

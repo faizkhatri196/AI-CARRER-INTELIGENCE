@@ -205,7 +205,7 @@ def calculate_experience_years(text: str, experience_lines: List[str]) -> Tuple[
         mentioned_years = float(exp_mention[0])
         total_months = max(total_months, int(mentioned_years * 12))
 
-    years = round(total_months / 12.0, 1) if total_months > 0 else 1.0
+    years = round(total_months / 12.0, 1) if total_months > 0 else 0.0
 
     # Parse structural experience items
     current_title = "Software Engineer"

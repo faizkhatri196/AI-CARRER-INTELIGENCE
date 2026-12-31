@@ -81,12 +81,12 @@ export default function JobOpeningsManager({ jobs, selectedJob, onSelectJob, onR
   return (
     <div className="space-y-4">
       {/* Top Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl bg-[#0f172a] border border-gray-800">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-400 bg-indigo-500/10 px-2.5 py-0.5 rounded-full border border-indigo-500/20">
-            Recruitment Intelligence Workspace
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-blue-600">
+            Recruitment Workspace
           </span>
-          <h3 className="text-base sm:text-lg font-bold text-white mt-1">Active Job Requisitions</h3>
+          <h3 className="text-base sm:text-lg font-bold text-slate-900 mt-0.5">Active Job Requisitions</h3>
         </div>
 
         <button
