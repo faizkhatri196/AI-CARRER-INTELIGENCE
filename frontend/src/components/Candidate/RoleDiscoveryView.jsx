@@ -6,6 +6,7 @@ import { Compass, TrendingUp, AlertCircle, Loader2, ArrowUpRight, DollarSign } f
 export default function RoleDiscoveryView({ profile }) {
   const [roles, setRoles] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (profile && profile.user_id) {
@@ -15,11 +16,12 @@ export default function RoleDiscoveryView({ profile }) {
 
   const fetchRoles = async () => {
     setLoading(true);
+    setError('');
     try {
       const res = await axios.get(getApiUrl(`/api/candidates/discover-roles/${profile.user_id}`));
       setRoles(res.data.recommended_roles || []);
     } catch (err) {
-      console.error("Error discovering roles:", err);
+      setError(err.response?.data?.detail || 'Could not load role recommendations. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -41,7 +43,21 @@ export default function RoleDiscoveryView({ profile }) {
         </div>
       </div>
 
-      {loading ? (
+      {error ? (
+        <div role="alert" className="p-5 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 flex-shrink-0 text-rose-400" />
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={fetchRoles}
+            className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 font-semibold text-rose-200 flex-shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      ) : loading ? (
         <div className="p-12 text-center text-gray-400 flex flex-col items-center justify-center gap-3">
           <Loader2 className="w-6 h-6 animate-spin text-blue-400" />
           <span className="text-sm">Analyzing job market distribution...</span>

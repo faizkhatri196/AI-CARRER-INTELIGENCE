@@ -35,9 +35,10 @@ export default function CareerChatbotDrawer({ profile }) {
       });
       setMessages(prev => [...prev, { role: 'assistant', content: res.data.response }]);
     } catch (err) {
+      const detail = err.response?.data?.detail || 'Unable to reach the Career Assistant service. Please try again.';
       setMessages(prev => [
         ...prev,
-        { role: 'assistant', content: 'Apologies, I encountered a temporary connection issue. Please try again.' }
+        { role: 'assistant', isError: true, content: detail }
       ]);
     } finally {
       setLoading(false);
@@ -51,9 +52,9 @@ export default function CareerChatbotDrawer({ profile }) {
           <MessageSquare className="w-4 h-4" />
         </div>
         <div>
-          <h3 className="text-sm font-bold text-white">Grounded Career Intelligence Assistant</h3>
+          <h3 className="text-sm font-bold text-white">Career Assistant</h3>
           <p className="text-[11px] text-gray-400">
-            Conversational RAG grounded strictly in your verified resume skills and target role.
+            Ask questions grounded in your extracted resume skills and target role.
           </p>
         </div>
       </div>

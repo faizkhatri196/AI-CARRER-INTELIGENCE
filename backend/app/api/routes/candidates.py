@@ -9,7 +9,7 @@ from app.database.connection import db
 from app.services.resume_parser import parse_complete_resume
 from app.services.skill_inference import skill_engine
 from app.services.matching_engine import matching_engine
-from app.models.schemas import JobCreate, ScoringWeightsConfig
+from app.models.schemas import JobCreate, ScoringWeightsConfig, ContactInfo, SkillProvenance
 from ml.rag_retriever import job_rag_retriever
 
 router = APIRouter(prefix="/api/candidates", tags=["candidates"])
@@ -25,11 +25,16 @@ class DynamicRoadmapRequest(BaseModel):
     target_role: Optional[str] = None
     target_level: Optional[str] = "SDE1"
 
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
+
 @router.post("/upload")
 async def upload_candidate_resume(
     file: UploadFile = File(...),
     user_id: str = Form(...)
 ):
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="No file provided.")
+
     lower_name = file.filename.lower()
     if not (lower_name.endswith(".pdf") or lower_name.endswith(".docx") or lower_name.endswith(".txt")):
         raise HTTPException(status_code=400, detail="Only PDF, DOCX, and TXT files are supported.")
@@ -37,6 +42,8 @@ async def upload_candidate_resume(
     content = await file.read()
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="File exceeds the 10 MB upload limit.")
 
     # 1. Parse structured resume
     parsed = parse_complete_resume(content, file.filename)
@@ -128,6 +135,31 @@ async def get_candidate_profile(user_id: str):
     profile.pop("_id", None)
     return profile
 
+@router.get("/history/{user_id}")
+async def get_candidate_history(user_id: str):
+    records = await db.profiles.find({"user_id": user_id}, sort=[("timestamp", -1)], limit=10)
+    history = []
+    for rec in records:
+        history.append({
+            "filename": rec.get("filename"),
+            "recommended_role": rec.get("recommended_role"),
+            "predicted_level": rec.get("predicted_level"),
+            "resume_score": rec.get("resume_score"),
+            "ats_score": rec.get("ats_score"),
+            "match_percentage": rec.get("match_percentage"),
+            "skills_count": len(rec.get("skills", [])),
+            "timestamp": rec.get("timestamp")
+        })
+    return {"history": history}
+
+@router.delete("/profile/{user_id}")
+async def delete_candidate_profile(user_id: str):
+    existing = await db.profiles.find_one({"user_id": user_id})
+    if not existing:
+        raise HTTPException(status_code=404, detail="No profile found to remove.")
+    await db.profiles.delete_one({"user_id": user_id})
+    return {"message": "Latest profile analysis removed."}
+
 @router.post("/analyze-job-match")
 async def analyze_specific_job_match(request: TargetJobMatchRequest):
     profile = await db.profiles.find_one({"user_id": request.user_id}, sort=[("timestamp", -1)])
@@ -143,10 +175,7 @@ async def analyze_specific_job_match(request: TargetJobMatchRequest):
         github_url=profile.get("github_url"),
         linkedin_url=profile.get("linkedin_url")
     )
-    from app.models.schemas import SkillProvenance
-    inferred = [SkillProvenance(**item) for item in profile.get("inferred_skills", [])]
-    
-    parsed = parse_complete_resume(profile.get("resume_text", "").encode("utf-8"), profile.get("filename", "resume.pdf"))
+    parsed = parse_complete_resume(profile.get("resume_text", "").encode("utf-8"), "resume.txt")
 
     # Extract required skills if not supplied
     req_skills = request.required_skills

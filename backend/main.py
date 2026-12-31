@@ -14,6 +14,7 @@ if os.path.exists(env_path):
                 key, val = line.split("=", 1)
                 os.environ[key.strip()] = val.strip()
 
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 import logging
@@ -31,10 +32,22 @@ from app.api.routes import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("main")
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    yield
+    logger.info("Executing graceful shutdown: closing database clients and active connections...")
+    if hasattr(db, "client") and db.client:
+        try:
+            db.client.close()
+            logger.info("Database client closed cleanly.")
+        except Exception as e:
+            logger.warning(f"Error during database client shutdown: {e}")
+
 app = FastAPI(
-    title="AI Career & Recruitment Intelligence API",
+    title="CareerLens AI API",
     version="2.0.0",
-    description="Enterprise-grade AI, ML, NLP, Multi-Resume screening, Candidate Intelligence and Recruitment Intelligence platform."
+    description="CareerLens AI — Resume Analysis, Job Compatibility, Skills-Gap Intelligence, and Talent Screening API.",
+    lifespan=lifespan
 )
 
 app.add_middleware(
@@ -68,7 +81,7 @@ app.include_router(ml_metrics.router)
 @app.get("/")
 def read_root():
     return {
-        "status": "AI Career & Recruitment Intelligence System 2.0 is running",
+        "status": "CareerLens AI API is running",
         "version": settings.VERSION,
         "database_mode": "local_resilient" if db.use_local else "mongodb_live",
         "docs_url": "/docs"
@@ -116,16 +129,6 @@ async def legacy_get_profile(user_id: str):
 @app.post("/api/roadmap/update")
 async def legacy_roadmap_update(request: candidates.DynamicRoadmapRequest):
     return await candidates.generate_personalized_roadmap(request)
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    logger.info("Executing graceful shutdown: closing database clients and active connections...")
-    if hasattr(db, "client") and db.client:
-        try:
-            db.client.close()
-            logger.info("Database client closed cleanly.")
-        except Exception as e:
-            logger.warning(f"Error during database client shutdown: {e}")
 
 if __name__ == "__main__":
     import uvicorn

@@ -2,9 +2,11 @@ import os
 import sys
 import unittest
 
+repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-if backend_dir not in sys.path:
-    sys.path.insert(0, backend_dir)
+for p in (repo_root, backend_dir):
+    if p not in sys.path:
+        sys.path.insert(0, p)
 
 from backend.main import read_root, health_check, system_diagnostics
 
