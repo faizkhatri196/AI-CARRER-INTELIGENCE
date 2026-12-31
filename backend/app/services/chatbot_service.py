@@ -1,5 +1,7 @@
 import os
+import json
 import logging
+import urllib.request
 from typing import Dict, Any, Optional
 from app.core.config import settings
 
@@ -75,7 +77,32 @@ class CareerAndRecruiterChatbot:
                 res = chain.invoke({})
                 return res.content
             except Exception as e:
-                logger.warning(f"Groq invocation failed: {e}. Falling back to contextual template.")
+                logger.warning(f"Groq invocation failed: {e}. Falling back to Gemini/contextual template.")
+
+        gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+        if gemini_key:
+            try:
+                sys_prompt = (
+                    "You are CareerLens AI Assistant. Answer strictly based on the provided candidate/recruiter context. "
+                    "Never fabricate skills, scores, or job listings."
+                )
+                payload = json.dumps({
+                    "contents": [{"parts": [{"text": f"{sys_prompt}\n\nContext:\n{context_str}\n\nQuestion: {query}"}]}]
+                }).encode("utf-8")
+                req = urllib.request.Request(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}",
+                    data=payload,
+                    headers={"Content-Type": "application/json"},
+                    method="POST"
+                )
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    if resp.status == 200:
+                        data = json.loads(resp.read().decode("utf-8"))
+                        text = data.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text")
+                        if text:
+                            return text
+            except Exception as e:
+                logger.warning(f"Gemini invocation failed: {e}. Falling back to contextual template.")
 
         # Contextual Fallback Response
         q_lower = query.lower()
