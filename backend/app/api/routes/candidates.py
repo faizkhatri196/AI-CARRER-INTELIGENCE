@@ -343,6 +343,15 @@ async def analyze_specific_job_match(request: TargetJobMatchRequest):
         linkedin_url=profile.get("linkedin_url")
     )
     parsed = parse_complete_resume(profile.get("resume_text", "").encode("utf-8"), "resume.txt")
+    # Apply user-verified/edited profile overrides so matching reflects verified skills & experience
+    if isinstance(profile.get("skills"), list):
+        parsed.explicit_skills = list(profile["skills"])
+    if isinstance(profile.get("experience_years"), (int, float)):
+        parsed.total_experience_years = float(profile["experience_years"])
+    if profile.get("name"):
+        parsed.contact.name = profile["name"]
+    if profile.get("location"):
+        parsed.contact.location = profile["location"]
 
     # Extract required skills if not supplied
     req_skills = request.required_skills
