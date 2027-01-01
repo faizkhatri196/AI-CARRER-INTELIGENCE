@@ -17,3 +17,5 @@ bcrypt
 PyJWT
 reportlab
 python-docx
+httpx
+pytest
