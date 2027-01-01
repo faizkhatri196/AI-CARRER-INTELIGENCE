@@ -37,6 +37,7 @@ from app.api.v1 import (
     candidates as v1_candidates,
     jobs as v1_jobs,
     matches as v1_matches,
+    models as v1_models,
     privacy as v1_privacy,
     resume_studio as v1_resume_studio,
 )
@@ -98,6 +99,7 @@ app.include_router(v1_auth.router)
 app.include_router(v1_candidates.router)
 app.include_router(v1_jobs.router)
 app.include_router(v1_matches.router)
+app.include_router(v1_models.router)
 app.include_router(v1_resume_studio.router)
 app.include_router(v1_automation.router)
 app.include_router(v1_privacy.router)
