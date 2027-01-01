@@ -2,10 +2,11 @@ import asyncio
 import io
 from typing import List, Optional, Dict, Any
 from datetime import datetime
-from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Query, BackgroundTasks
+from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Query, BackgroundTasks, Depends
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
+from app.core.security import require_recruiter
 from app.database.connection import db
 from app.models.schemas import (
     BatchStatus, CandidateRankItem, HumanOverrideRequest,
@@ -19,18 +20,28 @@ from app.services.resume_parser import ParsedResume, ContactInfo
 
 router = APIRouter(prefix="/api/screening", tags=["screening"])
 
+async def _assert_job_access(job_id: str, current_user: Dict[str, Any]) -> Dict[str, Any]:
+    job = await db.jobs.find_one({"_id": job_id})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job opening not found.")
+    job_org = (job.get("organization") or "Default").strip()
+    user_org = (current_user.get("organization") or "Independent").strip()
+    if job_org not in (user_org, "Default"):
+        raise HTTPException(status_code=403, detail="Access denied: job belongs to a different organization.")
+    return job
+
+
 @router.post("/upload-batch")
 async def upload_batch(
     background_tasks: BackgroundTasks,
     files: List[UploadFile] = File(...),
-    job_id: str = Form(...)
+    job_id: str = Form(...),
+    current_user: Dict[str, Any] = Depends(require_recruiter),
 ):
     if not files:
         raise HTTPException(status_code=400, detail="No files uploaded.")
-        
-    job = await db.jobs.find_one({"_id": job_id})
-    if not job:
-        raise HTTPException(status_code=404, detail="Job opening not found.")
+
+    job = await _assert_job_access(job_id, current_user)
 
     # Read all uploaded files into memory
     files_data = []
@@ -64,10 +75,14 @@ async def upload_batch(
     }
 
 @router.get("/batch/{batch_id}", response_model=BatchStatus)
-async def get_batch_status(batch_id: str):
+async def get_batch_status(
+    batch_id: str,
+    current_user: Dict[str, Any] = Depends(require_recruiter),
+):
     batch = await db.batches.find_one({"batch_id": batch_id})
     if not batch:
         raise HTTPException(status_code=404, detail="Batch job not found.")
+    await _assert_job_access(batch["job_id"], current_user)
 
     created_at_dt = datetime.fromisoformat(batch["created_at"]) if isinstance(batch.get("created_at"), str) else datetime.utcnow()
     completed_at_dt = datetime.fromisoformat(batch["completed_at"]) if batch.get("completed_at") else None
@@ -99,8 +114,10 @@ async def get_ranked_candidates(
     anonymize: bool = False,
     search: Optional[str] = None,
     sort_by: str = Query("overall_fit_score"),
-    sort_order: str = Query("desc")
+    sort_order: str = Query("desc"),
+    current_user: Dict[str, Any] = Depends(require_recruiter),
 ):
+    await _assert_job_access(job_id, current_user)
     query: Dict[str, Any] = {"job_id": job_id}
     if shortlisted_only:
         query["shortlisted"] = True
@@ -155,10 +172,15 @@ async def get_ranked_candidates(
     }
 
 @router.post("/candidates/{candidate_id}/shortlist")
-async def toggle_shortlist(candidate_id: str):
+async def toggle_shortlist(
+    candidate_id: str,
+    current_user: Dict[str, Any] = Depends(require_recruiter),
+):
     cand = await db.candidates.find_one({"candidate_id": candidate_id})
     if not cand:
         raise HTTPException(status_code=404, detail="Candidate not found.")
+    if cand.get("job_id"):
+        await _assert_job_access(cand["job_id"], current_user)
 
     new_state = not cand.get("shortlisted", False)
     await db.candidates.update_one(
@@ -168,10 +190,15 @@ async def toggle_shortlist(candidate_id: str):
     return {"candidate_id": candidate_id, "shortlisted": new_state}
 
 @router.post("/candidates/override")
-async def human_override(override: HumanOverrideRequest):
+async def human_override(
+    override: HumanOverrideRequest,
+    current_user: Dict[str, Any] = Depends(require_recruiter),
+):
     cand = await db.candidates.find_one({"candidate_id": override.candidate_id})
     if not cand:
         raise HTTPException(status_code=404, detail="Candidate not found.")
+    if cand.get("job_id"):
+        await _assert_job_access(cand["job_id"], current_user)
 
     update_fields: Dict[str, Any] = {
         "shortlisted": override.shortlist_status,
@@ -204,7 +231,10 @@ class CompareRequest(BaseModel):
     candidate_ids: List[str]
 
 @router.post("/compare")
-async def compare_candidates(body: CompareRequest):
+async def compare_candidates(
+    body: CompareRequest,
+    current_user: Dict[str, Any] = Depends(require_recruiter),
+):
     candidate_ids = body.candidate_ids
     if not candidate_ids:
         raise HTTPException(status_code=400, detail="Provide candidate_ids to compare.")
@@ -213,18 +243,27 @@ async def compare_candidates(body: CompareRequest):
     for cid in candidate_ids[:4]: # compare up to 4
         c = await db.candidates.find_one({"candidate_id": cid})
         if c:
+            if c.get("job_id"):
+                await _assert_job_access(c["job_id"], current_user)
             candidates.append(c)
 
     return {"candidates": candidates}
 
 @router.get("/jobs/{job_id}/fairness-audit", response_model=FairnessAuditReport)
-async def get_job_fairness_audit(job_id: str):
+async def get_job_fairness_audit(
+    job_id: str,
+    current_user: Dict[str, Any] = Depends(require_recruiter),
+):
+    await _assert_job_access(job_id, current_user)
     candidates = await db.candidates.find({"job_id": job_id})
     return run_fairness_audit(candidates)
 
 @router.get("/jobs/{job_id}/export/csv")
-async def export_job_candidates_csv(job_id: str):
-    job = await db.jobs.find_one({"_id": job_id})
+async def export_job_candidates_csv(
+    job_id: str,
+    current_user: Dict[str, Any] = Depends(require_recruiter),
+):
+    job = await _assert_job_access(job_id, current_user)
     job_title = job.get("title", "Engineering Role") if job else "Role"
     candidates = await db.candidates.find({"job_id": job_id}, sort=[("overall_fit_score", -1)])
     
@@ -236,8 +275,11 @@ async def export_job_candidates_csv(job_id: str):
     )
 
 @router.get("/jobs/{job_id}/export/pdf")
-async def export_job_candidates_pdf(job_id: str):
-    job = await db.jobs.find_one({"_id": job_id})
+async def export_job_candidates_pdf(
+    job_id: str,
+    current_user: Dict[str, Any] = Depends(require_recruiter),
+):
+    job = await _assert_job_access(job_id, current_user)
     job_title = job.get("title", "Engineering Role") if job else "Role"
     candidates = await db.candidates.find({"job_id": job_id}, sort=[("overall_fit_score", -1)])
     

@@ -2,7 +2,7 @@ const DEFAULT_DEV_BACKEND_URL = 'http://localhost:8000';
 export const DEFAULT_PROD_BACKEND_URL = 'https://ai-carrer-inteligence-1.onrender.com';
 
 export function getApiBaseUrl(env = import.meta?.env || {}, windowObject = typeof window !== 'undefined' ? window : undefined) {
-  const configuredUrl = env?.VITE_API_URL || env?.VITE_BACKEND_URL || env?.BACKEND_URL;
+  const configuredUrl = env?.VITE_API_BASE_URL || env?.VITE_API_URL || env?.VITE_BACKEND_URL || env?.BACKEND_URL;
   if (configuredUrl && configuredUrl.trim()) {
     return configuredUrl.replace(/\/$/, '');
   }

@@ -8,4 +8,5 @@ backend.log
 dist/
 build/
 backend/data/local_db.json
+backend/data/private_storage/
 .vscode/

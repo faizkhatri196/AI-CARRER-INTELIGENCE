@@ -209,8 +209,7 @@ class LiveJobMarketService:
                     logger.warning(f"{label} fetch failed: {e}")
 
             if not raw_jobs:
-                raw_jobs = self._fallback_dataset_jobs(query=query, limit=limit)
-                active_sources = ["Dataset Archive (ai_job_market.csv)"]
+                logger.warning("All external job providers returned empty or failed. Returning empty live results without archived CSV fallback.")
 
             # Deduplicate by normalized (title, company)
             seen = set()

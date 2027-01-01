@@ -1,4 +1,6 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from typing import Dict, Any
+from app.core.security import get_current_user, assert_owner
 from app.models.schemas import ChatRequest
 from app.database.connection import db
 from app.services.chatbot_service import career_recruiter_chatbot
@@ -7,10 +9,14 @@ from datetime import datetime
 router = APIRouter(prefix="/api/chat", tags=["chatbot"])
 
 @router.post("")
-async def chat_handler(request: ChatRequest):
+async def chat_handler(
+    request: ChatRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    auth_user_id = assert_owner(current_user, request.user_id) if request.user_id else str(current_user["sub"])
     context = {}
     if request.mode == "candidate":
-        profile = await db.profiles.find_one({"user_id": request.user_id}, sort=[("timestamp", -1)])
+        profile = await db.profiles.find_one({"user_id": auth_user_id}, sort=[("timestamp", -1)])
         if profile:
             context = profile
     else:
@@ -31,7 +37,7 @@ async def chat_handler(request: ChatRequest):
 
     # Persist chat message
     await db.chats.insert_one({
-        "user_id": request.user_id,
+        "user_id": auth_user_id,
         "query": request.query,
         "response": reply,
         "mode": request.mode,

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import axios from 'axios';
 import { getApiUrl } from '../utils/api';
-import { X, Sparkles, AlertCircle, Loader2, UserCheck, Briefcase } from 'lucide-react';
+import { X, Sparkles, AlertCircle, Loader2 } from 'lucide-react';
 
 export default function AuthModal({ isOpen, initialMode = 'login', initialRole = 'candidate', onClose, onSuccess }) {
   const [isRegister, setIsRegister] = useState(initialMode === 'register');
@@ -49,26 +49,13 @@ export default function AuthModal({ isOpen, initialMode = 'login', initialRole =
       onClose();
     } catch (err) {
       if (err.code === 'ECONNABORTED' || err.message?.includes('timeout') || err.message === 'Network Error') {
-        setError('Cloud server is waking up or network is slow. Please retry in a moment, or click Quick Demo Access below.');
+        setError('Server is waking up or network is slow. Please retry in a moment.');
       } else {
         setError(err.response?.data?.detail || 'Authentication failed. Please verify your email and password.');
       }
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleDemoAccess = (demoRole) => {
-    const demoUser = {
-      user_id: `demo_${demoRole}_${Date.now().toString(36)}`,
-      name: demoRole === 'recruiter' ? 'Lead Recruiter (Demo)' : 'Alex Mercer (Demo)',
-      email: demoRole === 'recruiter' ? 'recruiter@demo.ai' : 'candidate@demo.ai',
-      role: demoRole,
-      organization: demoRole === 'recruiter' ? 'Global Talent Tech' : 'Independent',
-      token: 'demo_session_token_career_intelligence_2026'
-    };
-    onSuccess(demoUser);
-    onClose();
   };
 
   return (
@@ -225,30 +212,6 @@ export default function AuthModal({ isOpen, initialMode = 'login', initialRole =
               </button>
             </span>
           )}
-        </div>
-
-        <div className="mt-5 pt-4 border-t border-gray-800">
-          <p className="text-center text-[11px] uppercase tracking-wider font-semibold text-gray-500 mb-2.5">
-            Or Instant Demo Exploration
-          </p>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => handleDemoAccess('candidate')}
-              className="py-2 px-2.5 rounded-xl border border-gray-700 bg-gray-900/80 hover:bg-gray-800 text-gray-300 hover:text-white text-xs font-medium transition-all text-center flex items-center justify-center gap-1.5 min-h-[40px]"
-            >
-              <UserCheck className="w-3.5 h-3.5 text-blue-400" />
-              <span>Candidate Demo</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleDemoAccess('recruiter')}
-              className="py-2 px-2.5 rounded-xl border border-gray-700 bg-gray-900/80 hover:bg-gray-800 text-gray-300 hover:text-white text-xs font-medium transition-all text-center flex items-center justify-center gap-1.5 min-h-[40px]"
-            >
-              <Briefcase className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Recruiter Demo</span>
-            </button>
-          </div>
         </div>
       </div>
     </div>
