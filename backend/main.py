@@ -23,6 +23,7 @@ import logging
 
 from app.core.config import settings
 from app.core.diagnostics import get_system_diagnostics
+from app.core.middleware import RateLimitMiddleware, RequestObservabilityMiddleware
 from app.core.security import get_current_user
 from app.database.connection import db, DatabaseUnavailableError
 from app.database.indexes import ensure_indexes
@@ -72,6 +73,8 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
+app.add_middleware(RateLimitMiddleware)
+app.add_middleware(RequestObservabilityMiddleware)
 
 
 @app.exception_handler(DatabaseUnavailableError)

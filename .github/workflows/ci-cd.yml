@@ -29,9 +29,10 @@ jobs:
       - name: Run backend & ML tests
         env:
           USE_LOCAL_DB: "true"
+          ENVIRONMENT: "development"
         run: |
           cd backend
-          python -m unittest tests/test_backend.py -v
+          python -m pytest tests/ -v
 
   build-frontend:
     name: Frontend Build & Unit Tests
