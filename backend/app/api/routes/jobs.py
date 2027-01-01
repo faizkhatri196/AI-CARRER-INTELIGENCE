@@ -1,8 +1,9 @@
 import uuid
 import re
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 from datetime import datetime
-from fastapi import APIRouter, HTTPException, Query, Header
+from fastapi import APIRouter, HTTPException, Query, Depends
+from app.core.security import get_current_user, require_recruiter
 from app.database.connection import db
 from app.models.schemas import (
     JobCreate, JobResponse, JobExtractRequest, JobExtractResponse,
@@ -12,14 +13,21 @@ from app.services.skill_inference import skill_engine
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 
+def _assert_job_org_access(job: Dict[str, Any], current_user: Dict[str, Any]) -> None:
+    job_org = (job.get("organization") or "Default").strip()
+    user_org = (current_user.get("organization") or "Independent").strip()
+    if job_org not in (user_org, "Default"):
+        raise HTTPException(status_code=403, detail="Access denied: job belongs to a different organization.")
+
+
 @router.post("", response_model=JobResponse)
 async def create_job(
     job: JobCreate,
-    x_organization: Optional[str] = Header(default=None, alias="X-Organization")
+    current_user: Dict[str, Any] = Depends(require_recruiter),
 ):
     job_id = str(uuid.uuid4())
     now = datetime.utcnow()
-    org = (x_organization or "Default").strip()
+    org = (current_user.get("organization") or "Independent").strip()
     
     job_doc = {
         "_id": job_id,
@@ -37,7 +45,7 @@ async def create_job(
         "location": job.location or "Remote",
         "employment_type": job.employment_type or "Full-time",
         "scoring_weights": job.scoring_weights.model_dump() if job.scoring_weights else ScoringWeightsConfig().model_dump(),
-        "created_by": "recruiter",
+        "created_by": str(current_user.get("sub", "recruiter")),
         "created_at": now.isoformat(),
         "candidate_count": 0,
         "shortlisted_count": 0
@@ -59,7 +67,7 @@ async def create_job(
         location=job.location,
         employment_type=job.employment_type,
         scoring_weights=job.scoring_weights or ScoringWeightsConfig(),
-        created_by="recruiter",
+        created_by=job_doc["created_by"],
         created_at=now,
         candidate_count=0,
         shortlisted_count=0
@@ -67,18 +75,14 @@ async def create_job(
 
 @router.get("", response_model=List[JobResponse])
 async def list_jobs(
-    x_organization: Optional[str] = Header(default=None, alias="X-Organization")
+    current_user: Dict[str, Any] = Depends(get_current_user),
 ):
-    query_filter = {}
-    if x_organization and x_organization.strip():
-        org_clean = x_organization.strip()
-        all_jobs = await db.jobs.find({}, sort=[("created_at", -1)])
-        jobs_cursor = [
-            j for j in all_jobs
-            if not j.get("organization") or j.get("organization") in (org_clean, "Default")
-        ]
-    else:
-        jobs_cursor = await db.jobs.find({}, sort=[("created_at", -1)])
+    org_clean = (current_user.get("organization") or "Independent").strip()
+    all_jobs = await db.jobs.find({}, sort=[("created_at", -1)])
+    jobs_cursor = [
+        j for j in all_jobs
+        if not j.get("organization") or j.get("organization") in (org_clean, "Default")
+    ]
     result = []
     for j in jobs_cursor:
         cand_count = await db.candidates.count_documents({"job_id": j.get("_id")})
@@ -120,10 +124,14 @@ async def list_jobs(
     return result
 
 @router.get("/{job_id}", response_model=JobResponse)
-async def get_job(job_id: str):
+async def get_job(
+    job_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
     j = await db.jobs.find_one({"_id": job_id})
     if not j:
         raise HTTPException(status_code=404, detail="Job opening not found.")
+    _assert_job_org_access(j, current_user)
         
     cand_count = await db.candidates.count_documents({"job_id": job_id})
     short_count = await db.candidates.count_documents({"job_id": job_id, "shortlisted": True})
@@ -152,10 +160,14 @@ async def get_job(job_id: str):
     )
 
 @router.post("/{job_id}/duplicate", response_model=JobResponse)
-async def duplicate_job(job_id: str):
+async def duplicate_job(
+    job_id: str,
+    current_user: Dict[str, Any] = Depends(require_recruiter),
+):
     orig = await db.jobs.find_one({"_id": job_id})
     if not orig:
         raise HTTPException(status_code=404, detail="Job opening not found.")
+    _assert_job_org_access(orig, current_user)
     new_id = str(uuid.uuid4())
     now = datetime.utcnow()
     copy_doc = dict(orig)
@@ -188,18 +200,28 @@ async def duplicate_job(job_id: str):
     )
 
 @router.patch("/{job_id}/status")
-async def update_job_status(job_id: str, status: str = Query(..., pattern="^(active|closed)$")):
+async def update_job_status(
+    job_id: str,
+    status: str = Query(..., pattern="^(active|closed)$"),
+    current_user: Dict[str, Any] = Depends(require_recruiter),
+):
     orig = await db.jobs.find_one({"_id": job_id})
     if not orig:
         raise HTTPException(status_code=404, detail="Job opening not found.")
+    _assert_job_org_access(orig, current_user)
     await db.jobs.update_one({"_id": job_id}, {"$set": {"status": status}})
     return {"id": job_id, "status": status}
 
 @router.put("/{job_id}", response_model=JobResponse)
-async def update_job(job_id: str, job: JobCreate):
+async def update_job(
+    job_id: str,
+    job: JobCreate,
+    current_user: Dict[str, Any] = Depends(require_recruiter),
+):
     existing = await db.jobs.find_one({"_id": job_id})
     if not existing:
         raise HTTPException(status_code=404, detail="Job opening not found.")
+    _assert_job_org_access(existing, current_user)
 
     update_doc = {
         "title": job.title,
@@ -216,7 +238,7 @@ async def update_job(job_id: str, job: JobCreate):
         "scoring_weights": job.scoring_weights.model_dump() if job.scoring_weights else ScoringWeightsConfig().model_dump()
     }
     await db.jobs.update_one({"_id": job_id}, {"$set": update_doc})
-    return await get_job(job_id)
+    return await get_job(job_id, current_user=current_user)
 
 @router.post("/extract", response_model=JobExtractResponse)
 async def extract_job_requirements(request: JobExtractRequest):

@@ -9,97 +9,93 @@ from app.core.config import settings
 
 logger = logging.getLogger("database")
 
+class DatabaseUnavailableError(RuntimeError):
+    """Raised when the configured production MongoDB database cannot be reached."""
+
+
 class DatabaseResult:
     def __init__(self, inserted_id: Any = None, modified_count: int = 1, deleted_count: int = 1):
         self.inserted_id = inserted_id
         self.modified_count = modified_count
         self.deleted_count = deleted_count
 
+
 class FallbackCollection:
     def __init__(self, db_wrapper: "ResilientDatabase", name: str):
         self.db_wrapper = db_wrapper
         self.name = name
 
-    async def find_one(self, filter_query: Dict[str, Any], sort: Optional[List[tuple]] = None) -> Optional[Dict[str, Any]]:
-        if not self.db_wrapper.use_local:
-            try:
-                coll = self.db_wrapper.mongo_db[self.name]
-                if sort:
-                    return await coll.find_one(filter_query, sort=sort)
-                return await coll.find_one(filter_query)
-            except Exception as e:
-                logger.warning(f"MongoDB find_one error for '{self.name}': {e}. Switching to local storage.")
-                self.db_wrapper.use_local = True
+    def _handle_mongo_error(self, op: str, exc: Exception) -> None:
+        logger.error(f"MongoDB {op} error for '{self.name}': {exc}")
+        raise DatabaseUnavailableError(f"Database unavailable during {op} on '{self.name}'.") from exc
 
-        return self.db_wrapper.local_find_one(self.name, filter_query, sort)
+    async def find_one(self, filter_query: Dict[str, Any], sort: Optional[List[tuple]] = None) -> Optional[Dict[str, Any]]:
+        if self.db_wrapper.use_local:
+            return self.db_wrapper.local_find_one(self.name, filter_query, sort)
+        try:
+            coll = self.db_wrapper.mongo_db[self.name]
+            if sort:
+                return await coll.find_one(filter_query, sort=sort)
+            return await coll.find_one(filter_query)
+        except Exception as e:
+            self._handle_mongo_error("find_one", e)
 
     async def find(self, filter_query: Optional[Dict[str, Any]] = None, sort: Optional[List[tuple]] = None, limit: int = 0, skip: int = 0) -> List[Dict[str, Any]]:
         filter_query = filter_query or {}
-        if not self.db_wrapper.use_local:
-            try:
-                coll = self.db_wrapper.mongo_db[self.name]
-                cursor = coll.find(filter_query)
-                if sort:
-                    cursor = cursor.sort(sort)
-                if skip > 0:
-                    cursor = cursor.skip(skip)
-                if limit > 0:
-                    cursor = cursor.limit(limit)
-                results = await cursor.to_list(length=limit if limit > 0 else 1000)
-                return results
-            except Exception as e:
-                logger.warning(f"MongoDB find error for '{self.name}': {e}. Switching to local storage.")
-                self.db_wrapper.use_local = True
-
-        return self.db_wrapper.local_find(self.name, filter_query, sort, limit, skip)
+        if self.db_wrapper.use_local:
+            return self.db_wrapper.local_find(self.name, filter_query, sort, limit, skip)
+        try:
+            coll = self.db_wrapper.mongo_db[self.name]
+            cursor = coll.find(filter_query)
+            if sort:
+                cursor = cursor.sort(sort)
+            if skip > 0:
+                cursor = cursor.skip(skip)
+            if limit > 0:
+                cursor = cursor.limit(limit)
+            return await cursor.to_list(length=limit if limit > 0 else 1000)
+        except Exception as e:
+            self._handle_mongo_error("find", e)
 
     async def insert_one(self, document: Dict[str, Any]) -> DatabaseResult:
-        if not self.db_wrapper.use_local:
-            try:
-                coll = self.db_wrapper.mongo_db[self.name]
-                res = await coll.insert_one(document)
-                return DatabaseResult(inserted_id=str(res.inserted_id))
-            except Exception as e:
-                logger.warning(f"MongoDB insert_one error for '{self.name}': {e}. Switching to local storage.")
-                self.db_wrapper.use_local = True
-
-        return self.db_wrapper.local_insert_one(self.name, document)
+        if self.db_wrapper.use_local:
+            return self.db_wrapper.local_insert_one(self.name, document)
+        try:
+            coll = self.db_wrapper.mongo_db[self.name]
+            res = await coll.insert_one(document)
+            return DatabaseResult(inserted_id=str(res.inserted_id))
+        except Exception as e:
+            self._handle_mongo_error("insert_one", e)
 
     async def update_one(self, filter_query: Dict[str, Any], update: Dict[str, Any], upsert: bool = False) -> DatabaseResult:
-        if not self.db_wrapper.use_local:
-            try:
-                coll = self.db_wrapper.mongo_db[self.name]
-                res = await coll.update_one(filter_query, update, upsert=upsert)
-                return DatabaseResult(modified_count=res.modified_count, inserted_id=str(res.upserted_id) if res.upserted_id else None)
-            except Exception as e:
-                logger.warning(f"MongoDB update_one error for '{self.name}': {e}. Switching to local storage.")
-                self.db_wrapper.use_local = True
-
-        return self.db_wrapper.local_update_one(self.name, filter_query, update, upsert)
+        if self.db_wrapper.use_local:
+            return self.db_wrapper.local_update_one(self.name, filter_query, update, upsert)
+        try:
+            coll = self.db_wrapper.mongo_db[self.name]
+            res = await coll.update_one(filter_query, update, upsert=upsert)
+            return DatabaseResult(modified_count=res.modified_count, inserted_id=str(res.upserted_id) if res.upserted_id else None)
+        except Exception as e:
+            self._handle_mongo_error("update_one", e)
 
     async def delete_one(self, filter_query: Dict[str, Any]) -> DatabaseResult:
-        if not self.db_wrapper.use_local:
-            try:
-                coll = self.db_wrapper.mongo_db[self.name]
-                res = await coll.delete_one(filter_query)
-                return DatabaseResult(deleted_count=res.deleted_count)
-            except Exception as e:
-                logger.warning(f"MongoDB delete_one error for '{self.name}': {e}. Switching to local storage.")
-                self.db_wrapper.use_local = True
-
-        return self.db_wrapper.local_delete_one(self.name, filter_query)
+        if self.db_wrapper.use_local:
+            return self.db_wrapper.local_delete_one(self.name, filter_query)
+        try:
+            coll = self.db_wrapper.mongo_db[self.name]
+            res = await coll.delete_one(filter_query)
+            return DatabaseResult(deleted_count=res.deleted_count)
+        except Exception as e:
+            self._handle_mongo_error("delete_one", e)
 
     async def count_documents(self, filter_query: Optional[Dict[str, Any]] = None) -> int:
         filter_query = filter_query or {}
-        if not self.db_wrapper.use_local:
-            try:
-                coll = self.db_wrapper.mongo_db[self.name]
-                return await coll.count_documents(filter_query)
-            except Exception as e:
-                logger.warning(f"MongoDB count_documents error: {e}. Switching to local.")
-                self.db_wrapper.use_local = True
-
-        return len(self.db_wrapper.local_find(self.name, filter_query))
+        if self.db_wrapper.use_local:
+            return len(self.db_wrapper.local_find(self.name, filter_query))
+        try:
+            coll = self.db_wrapper.mongo_db[self.name]
+            return await coll.count_documents(filter_query)
+        except Exception as e:
+            self._handle_mongo_error("count_documents", e)
 
 class ResilientDatabase:
     def __init__(self, mongo_uri: str, db_name: str = "ai_career_db"):
@@ -113,27 +109,29 @@ class ResilientDatabase:
         self.local_data: Dict[str, List[Dict[str, Any]]] = {}
         self._load_local_db()
 
-        # Initialize client non-blockingly
-        if os.environ.get("USE_LOCAL_DB", "").lower() in ("true", "1") or not self.mongo_uri:
-            logger.info("USE_LOCAL_DB set or empty URI. Operating in local storage mode.")
+        # Initialize client — local JSON storage is permitted ONLY in non-production when explicitly requested
+        use_local_env = os.environ.get("USE_LOCAL_DB", "").lower() in ("true", "1")
+        if use_local_env and not settings.IS_PRODUCTION:
+            logger.info("USE_LOCAL_DB=true in non-production. Operating in explicit local storage mode.")
             self.use_local = True
             self.client = None
             self.mongo_db = None
+        elif not self.mongo_uri:
+            if settings.IS_PRODUCTION:
+                raise DatabaseUnavailableError("MONGO_URI is required in production.")
+            logger.warning("MONGO_URI is not set in development. Database operations will fail until MONGO_URI or USE_LOCAL_DB=true is configured.")
+            self.use_local = False
+            self.client = None
+            self.mongo_db = None
         else:
-            try:
-                self.client = AsyncIOMotorClient(
-                    self.mongo_uri,
-                    serverSelectionTimeoutMS=2000,
-                    connectTimeoutMS=2000,
-                    socketTimeoutMS=2000
-                )
-                self.mongo_db = self.client[self.db_name]
-                logger.info(f"Initialized AsyncIOMotorClient for database: {self.db_name}")
-            except Exception as e:
-                logger.warning(f"MongoDB client init fallback ({e}). Operating in resilient local storage mode.")
-                self.use_local = True
-                self.client = None
-                self.mongo_db = None
+            self.client = AsyncIOMotorClient(
+                self.mongo_uri,
+                serverSelectionTimeoutMS=3000,
+                connectTimeoutMS=3000,
+                socketTimeoutMS=5000
+            )
+            self.mongo_db = self.client[self.db_name]
+            logger.info(f"Initialized AsyncIOMotorClient for database: {self.db_name}")
 
         # Collections
         self.users = FallbackCollection(self, "users")

@@ -1,8 +1,9 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import Response
 from pydantic import BaseModel
 from typing import Optional, Dict, Any, List
 
+from app.core.security import get_current_user, assert_owner
 from app.database.connection import db
 from app.services.resume_studio import resume_studio
 from app.models.schemas import (
@@ -13,17 +14,21 @@ from ml.rag_engine import career_ai
 router = APIRouter(prefix="/api/resume", tags=["resume_studio"])
 
 class ImprovementReq(BaseModel):
-    user_id: str
+    user_id: Optional[str] = None
     target_role: Optional[str] = None
 
 class RewriteReq(BaseModel):
-    user_id: str
+    user_id: Optional[str] = None
     target_role: str
     template_name: Optional[str] = "Modern Professional"
 
 @router.post("/improve")
-async def get_resume_improvements(request: ImprovementReq):
-    profile = await db.profiles.find_one({"user_id": request.user_id}, sort=[("timestamp", -1)])
+async def get_resume_improvements(
+    request: ImprovementReq,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    auth_user_id = assert_owner(current_user, request.user_id) if request.user_id else str(current_user["sub"])
+    profile = await db.profiles.find_one({"user_id": auth_user_id}, sort=[("timestamp", -1)])
     if not profile:
         raise HTTPException(status_code=404, detail="Upload a resume first.")
 
@@ -68,8 +73,12 @@ async def get_resume_improvements(request: ImprovementReq):
         }
 
 @router.post("/rewrite")
-async def get_rewritten_resume(request: RewriteReq):
-    profile = await db.profiles.find_one({"user_id": request.user_id}, sort=[("timestamp", -1)])
+async def get_rewritten_resume(
+    request: RewriteReq,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    auth_user_id = assert_owner(current_user, request.user_id) if request.user_id else str(current_user["sub"])
+    profile = await db.profiles.find_one({"user_id": auth_user_id}, sort=[("timestamp", -1)])
     if not profile:
         raise HTTPException(status_code=404, detail="Upload a resume first.")
 

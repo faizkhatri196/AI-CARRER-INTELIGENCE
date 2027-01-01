@@ -15,13 +15,16 @@ if os.path.exists(env_path):
                 os.environ[key.strip()] = val.strip()
 
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from typing import Dict, Any
 import logging
 
 from app.core.config import settings
 from app.core.diagnostics import get_system_diagnostics
-from app.database.connection import db
+from app.core.security import get_current_user
+from app.database.connection import db, DatabaseUnavailableError
 from app.api.routes import (
     auth, jobs, screening, candidates,
     resume_studio, analytics, chatbot,
@@ -52,19 +55,19 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://localhost:5173",
-        "http://127.0.0.1:3000",
-        "http://127.0.0.1:5173",
-        "https://ai-carrer-inteligence.vercel.app",
-        "https://ai-career-intelligence.vercel.app"
-    ],
-    allow_origin_regex=r"https://.*\.vercel\.app",
+    allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+
+
+@app.exception_handler(DatabaseUnavailableError)
+async def database_unavailable_handler(request: Request, exc: DatabaseUnavailableError):
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Database service is temporarily unavailable."},
+    )
 
 # Mount Modular Routers
 app.include_router(auth.router)
@@ -99,38 +102,51 @@ def health_check():
 
 @app.get("/ready")
 async def readiness_check():
-    # Verify database read
     try:
         user_count = await db.users.count_documents({})
         return {
             "status": "ready",
-            "database": "connected",
+            "database": "local_explicit" if db.use_local else "connected",
             "use_local": db.use_local,
             "user_count": user_count
         }
     except Exception as e:
-        return {
-            "status": "degraded",
-            "database_error": str(e),
-            "use_local": True
-        }
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "unavailable",
+                "database": "disconnected",
+                "database_error": str(e),
+                "use_local": False,
+            },
+        )
 
 @app.get("/api/system/diagnostics")
 def system_diagnostics():
     return get_system_diagnostics(db)
 
-# Backwards-compatibility aliases for existing endpoints
+# Backwards-compatibility aliases for existing endpoints (authenticated)
 @app.post("/api/upload")
-async def legacy_upload(file: UploadFile = File(...), user_id: str = Form(...)):
-    return await candidates.upload_candidate_resume(file=file, user_id=user_id)
+async def legacy_upload(
+    file: UploadFile = File(...),
+    user_id: str = Form(default=""),
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    return await candidates.upload_candidate_resume(file=file, user_id=user_id, current_user=current_user)
 
 @app.get("/api/profile/{user_id}")
-async def legacy_get_profile(user_id: str):
-    return await candidates.get_candidate_profile(user_id=user_id)
+async def legacy_get_profile(
+    user_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    return await candidates.get_candidate_profile(user_id=user_id, current_user=current_user)
 
 @app.post("/api/roadmap/update")
-async def legacy_roadmap_update(request: candidates.DynamicRoadmapRequest):
-    return await candidates.generate_personalized_roadmap(request)
+async def legacy_roadmap_update(
+    request: candidates.DynamicRoadmapRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    return await candidates.generate_personalized_roadmap(request, current_user=current_user)
 
 if __name__ == "__main__":
     import uvicorn

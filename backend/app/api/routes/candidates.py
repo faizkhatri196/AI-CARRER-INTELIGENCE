@@ -3,9 +3,10 @@ import re
 import uuid
 from typing import Dict, Any, List, Optional
 from datetime import datetime
-from fastapi import APIRouter, UploadFile, File, Form, HTTPException
+from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Depends
 from pydantic import BaseModel
 
+from app.core.security import get_current_user, assert_owner
 from app.database.connection import db
 from app.services.resume_parser import parse_complete_resume
 from app.services.skill_inference import skill_engine
@@ -16,13 +17,13 @@ from ml.rag_retriever import job_rag_retriever
 router = APIRouter(prefix="/api/candidates", tags=["candidates"])
 
 class TargetJobMatchRequest(BaseModel):
-    user_id: str
+    user_id: Optional[str] = None
     job_title: str
     job_description: str
     required_skills: Optional[List[str]] = None
 
 class DynamicRoadmapRequest(BaseModel):
-    user_id: str
+    user_id: Optional[str] = None
     target_role: Optional[str] = None
     target_level: Optional[str] = "SDE1"
 
@@ -37,7 +38,7 @@ class ProfileUpdateRequest(BaseModel):
 ALLOWED_APP_STATUSES = {"Saved", "Applied", "Assessment", "Interview", "Offer", "Rejected", "Withdrawn"}
 
 class ApplicationCreateRequest(BaseModel):
-    user_id: str
+    user_id: Optional[str] = None
     title: str
     company: str
     location: Optional[str] = "Remote"
@@ -73,8 +74,10 @@ MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 @router.post("/upload")
 async def upload_candidate_resume(
     file: UploadFile = File(...),
-    user_id: str = Form(...)
+    user_id: Optional[str] = Form(default=None),
+    current_user: Dict[str, Any] = Depends(get_current_user),
 ):
+    auth_user_id = assert_owner(current_user, user_id) if user_id else str(current_user["sub"])
     if not file.filename:
         raise HTTPException(status_code=400, detail="No file provided.")
 
@@ -145,7 +148,7 @@ async def upload_candidate_resume(
     }
 
     profile_doc = {
-        "user_id": user_id,
+        "user_id": auth_user_id,
         "filename": file.filename,
         "name": parsed.contact.name,
         "email": parsed.contact.email,
@@ -185,16 +188,24 @@ async def upload_candidate_resume(
     }
 
 @router.get("/profile/{user_id}")
-async def get_candidate_profile(user_id: str):
-    profile = await db.profiles.find_one({"user_id": user_id}, sort=[("timestamp", -1)])
+async def get_candidate_profile(
+    user_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    auth_user_id = assert_owner(current_user, user_id)
+    profile = await db.profiles.find_one({"user_id": auth_user_id}, sort=[("timestamp", -1)])
     if not profile:
         raise HTTPException(status_code=404, detail="No profile found for this user.")
     profile.pop("_id", None)
     return profile
 
 @router.get("/history/{user_id}")
-async def get_candidate_history(user_id: str):
-    records = await db.profiles.find({"user_id": user_id}, sort=[("timestamp", -1)], limit=10)
+async def get_candidate_history(
+    user_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    auth_user_id = assert_owner(current_user, user_id)
+    records = await db.profiles.find({"user_id": auth_user_id}, sort=[("timestamp", -1)], limit=10)
     history = []
     for rec in records:
         history.append({
@@ -210,16 +221,25 @@ async def get_candidate_history(user_id: str):
     return {"history": history}
 
 @router.delete("/profile/{user_id}")
-async def delete_candidate_profile(user_id: str):
-    existing = await db.profiles.find_one({"user_id": user_id})
+async def delete_candidate_profile(
+    user_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    auth_user_id = assert_owner(current_user, user_id)
+    existing = await db.profiles.find_one({"user_id": auth_user_id})
     if not existing:
         raise HTTPException(status_code=404, detail="No profile found to remove.")
-    await db.profiles.delete_one({"user_id": user_id})
+    await db.profiles.delete_one({"user_id": auth_user_id})
     return {"message": "Latest profile analysis removed."}
 
 @router.put("/profile/{user_id}")
-async def update_candidate_profile(user_id: str, updates: ProfileUpdateRequest):
-    profile = await db.profiles.find_one({"user_id": user_id}, sort=[("timestamp", -1)])
+async def update_candidate_profile(
+    user_id: str,
+    updates: ProfileUpdateRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    auth_user_id = assert_owner(current_user, user_id)
+    profile = await db.profiles.find_one({"user_id": auth_user_id}, sort=[("timestamp", -1)])
     if not profile:
         raise HTTPException(status_code=404, detail="No profile found to update.")
 
@@ -263,23 +283,27 @@ async def update_candidate_profile(user_id: str, updates: ProfileUpdateRequest):
     update_fields["model_version"] = "hybrid-gb-v1.0"
 
     await db.profiles.update_one(
-        {"user_id": user_id, "timestamp": profile["timestamp"]},
+        {"user_id": auth_user_id, "timestamp": profile["timestamp"]},
         {"$set": update_fields}
     )
-    updated = await db.profiles.find_one({"user_id": user_id}, sort=[("timestamp", -1)])
+    updated = await db.profiles.find_one({"user_id": auth_user_id}, sort=[("timestamp", -1)])
     if updated:
         updated.pop("_id", None)
     return {"message": "Profile verified and saved.", "profile": updated}
 
 @router.post("/applications")
-async def create_application(req: ApplicationCreateRequest):
+async def create_application(
+    req: ApplicationCreateRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    auth_user_id = assert_owner(current_user, req.user_id) if req.user_id else str(current_user["sub"])
     if req.status not in ALLOWED_APP_STATUSES:
         raise HTTPException(status_code=400, detail=f"Invalid status. Allowed: {sorted(ALLOWED_APP_STATUSES)}")
     app_id = str(uuid.uuid4())
     now = datetime.utcnow().isoformat()
     doc = {
         "app_id": app_id,
-        "user_id": req.user_id,
+        "user_id": auth_user_id,
         "title": req.title.strip(),
         "company": req.company.strip(),
         "location": (req.location or "Remote").strip(),
@@ -295,17 +319,26 @@ async def create_application(req: ApplicationCreateRequest):
     return doc
 
 @router.get("/applications/{user_id}")
-async def list_applications(user_id: str):
-    items = await db.applications.find({"user_id": user_id}, sort=[("updated_at", -1)])
+async def list_applications(
+    user_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    auth_user_id = assert_owner(current_user, user_id)
+    items = await db.applications.find({"user_id": auth_user_id}, sort=[("updated_at", -1)])
     for item in items:
         item.pop("_id", None)
     return {"applications": items}
 
 @router.patch("/applications/{app_id}")
-async def update_application(app_id: str, req: ApplicationUpdateRequest):
+async def update_application(
+    app_id: str,
+    req: ApplicationUpdateRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
     existing = await db.applications.find_one({"app_id": app_id})
     if not existing:
         raise HTTPException(status_code=404, detail="Application record not found.")
+    assert_owner(current_user, existing.get("user_id", ""))
     updates: Dict[str, Any] = {"updated_at": datetime.utcnow().isoformat()}
     if req.status is not None:
         if req.status not in ALLOWED_APP_STATUSES:
@@ -320,16 +353,24 @@ async def update_application(app_id: str, req: ApplicationUpdateRequest):
     return updated
 
 @router.delete("/applications/{app_id}")
-async def delete_application(app_id: str):
+async def delete_application(
+    app_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
     existing = await db.applications.find_one({"app_id": app_id})
     if not existing:
         raise HTTPException(status_code=404, detail="Application record not found.")
+    assert_owner(current_user, existing.get("user_id", ""))
     await db.applications.delete_one({"app_id": app_id})
     return {"message": "Application removed."}
 
 @router.post("/analyze-job-match")
-async def analyze_specific_job_match(request: TargetJobMatchRequest):
-    profile = await db.profiles.find_one({"user_id": request.user_id}, sort=[("timestamp", -1)])
+async def analyze_specific_job_match(
+    request: TargetJobMatchRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    auth_user_id = assert_owner(current_user, request.user_id) if request.user_id else str(current_user["sub"])
+    profile = await db.profiles.find_one({"user_id": auth_user_id}, sort=[("timestamp", -1)])
     if not profile:
         raise HTTPException(status_code=404, detail="Upload a resume first to evaluate job match.")
 
@@ -368,14 +409,18 @@ async def analyze_specific_job_match(request: TargetJobMatchRequest):
     )
 
     match_result = matching_engine.calculate_match(
-        parsed, target_job, request.user_id, "ad_hoc_job"
+        parsed, target_job, auth_user_id, "ad_hoc_job"
     )
 
     return match_result.model_dump()
 
 @router.get("/discover-roles/{user_id}")
-async def discover_roles(user_id: str):
-    profile = await db.profiles.find_one({"user_id": user_id}, sort=[("timestamp", -1)])
+async def discover_roles(
+    user_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    auth_user_id = assert_owner(current_user, user_id)
+    profile = await db.profiles.find_one({"user_id": auth_user_id}, sort=[("timestamp", -1)])
     if not profile:
         raise HTTPException(status_code=404, detail="No profile found.")
 
@@ -409,8 +454,12 @@ async def discover_roles(user_id: str):
     return {"recommended_roles": roles}
 
 @router.post("/roadmap")
-async def generate_personalized_roadmap(request: DynamicRoadmapRequest):
-    profile = await db.profiles.find_one({"user_id": request.user_id}, sort=[("timestamp", -1)])
+async def generate_personalized_roadmap(
+    request: DynamicRoadmapRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    auth_user_id = assert_owner(current_user, request.user_id) if request.user_id else str(current_user["sub"])
+    profile = await db.profiles.find_one({"user_id": auth_user_id}, sort=[("timestamp", -1)])
     if not profile:
         raise HTTPException(status_code=404, detail="No profile found.")
 
