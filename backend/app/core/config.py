@@ -61,5 +61,18 @@ class Settings:
     MAX_BATCH_FILES: int = 250
     CONCURRENT_WORKERS: int = 5
 
+    # Redis & Background Queue (Stage 1)
+    REDIS_URL: str = os.environ.get("REDIS_URL", "").strip()
+
+    # Private Object Storage (Stage 1)
+    OBJECT_STORAGE_ENDPOINT: str = os.environ.get("OBJECT_STORAGE_ENDPOINT", "").strip()
+    OBJECT_STORAGE_BUCKET: str = os.environ.get("OBJECT_STORAGE_BUCKET", "").strip()
+    OBJECT_STORAGE_ACCESS_KEY: str = os.environ.get("OBJECT_STORAGE_ACCESS_KEY", "").strip()
+    OBJECT_STORAGE_SECRET_KEY: str = os.environ.get("OBJECT_STORAGE_SECRET_KEY", "").strip()
+    LOCAL_STORAGE_DIR: str = os.environ.get(
+        "LOCAL_STORAGE_DIR",
+        os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "data", "private_storage")),
+    )
+
 
 settings = Settings()

@@ -87,6 +87,16 @@ class FallbackCollection:
         except Exception as e:
             self._handle_mongo_error("delete_one", e)
 
+    async def delete_many(self, filter_query: Dict[str, Any]) -> DatabaseResult:
+        if self.db_wrapper.use_local:
+            return self.db_wrapper.local_delete_one(self.name, filter_query)
+        try:
+            coll = self.db_wrapper.mongo_db[self.name]
+            res = await coll.delete_many(filter_query)
+            return DatabaseResult(deleted_count=res.deleted_count)
+        except Exception as e:
+            self._handle_mongo_error("delete_many", e)
+
     async def count_documents(self, filter_query: Optional[Dict[str, Any]] = None) -> int:
         filter_query = filter_query or {}
         if self.db_wrapper.use_local:
@@ -133,9 +143,26 @@ class ResilientDatabase:
             self.mongo_db = self.client[self.db_name]
             logger.info(f"Initialized AsyncIOMotorClient for database: {self.db_name}")
 
-        # Collections
+        # Collections (legacy + canonical Stage 1)
         self.users = FallbackCollection(self, "users")
         self.profiles = FallbackCollection(self, "profiles")
+        self.candidate_profiles = FallbackCollection(self, "candidate_profiles")
+        self.resume_versions = FallbackCollection(self, "resume_versions")
+        self.resume_extractions = FallbackCollection(self, "resume_extractions")
+        self.skills_taxonomy = FallbackCollection(self, "skills_taxonomy")
+        self.job_listings = FallbackCollection(self, "job_listings")
+        self.job_snapshots = FallbackCollection(self, "job_snapshots")
+        self.provider_sync_runs = FallbackCollection(self, "provider_sync_runs")
+        self.match_results = FallbackCollection(self, "match_results")
+        self.market_snapshots = FallbackCollection(self, "market_snapshots")
+        self.application_documents = FallbackCollection(self, "application_documents")
+        self.automation_policies = FallbackCollection(self, "automation_policies")
+        self.consent_records = FallbackCollection(self, "consent_records")
+        self.provider_connections = FallbackCollection(self, "provider_connections")
+        self.application_events = FallbackCollection(self, "application_events")
+        self.model_registry = FallbackCollection(self, "model_registry")
+        self.feedback_events = FallbackCollection(self, "feedback_events")
+        self.tasks = FallbackCollection(self, "tasks")
         self.chats = FallbackCollection(self, "chats")
         self.jobs = FallbackCollection(self, "jobs")
         self.batches = FallbackCollection(self, "batches")
@@ -148,7 +175,16 @@ class ResilientDatabase:
         self.feedback = FallbackCollection(self, "feedback")
 
     def _load_local_db(self):
-        default_keys = ["users", "profiles", "chats", "jobs", "batches", "candidates", "shortlists", "audit_logs", "resumes", "applications", "interviews", "feedback"]
+        default_keys = [
+            "users", "profiles", "candidate_profiles", "resume_versions",
+            "resume_extractions", "skills_taxonomy", "job_listings", "job_snapshots",
+            "provider_sync_runs", "match_results", "market_snapshots",
+            "application_documents", "automation_policies", "consent_records",
+            "provider_connections", "application_events", "model_registry",
+            "feedback_events", "tasks", "chats", "jobs", "batches",
+            "candidates", "shortlists", "audit_logs", "resumes",
+            "applications", "interviews", "feedback",
+        ]
         if os.path.exists(self.local_db_path):
             try:
                 with open(self.local_db_path, "r", encoding="utf-8") as f:

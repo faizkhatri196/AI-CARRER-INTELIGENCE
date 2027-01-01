@@ -25,11 +25,13 @@ from app.core.config import settings
 from app.core.diagnostics import get_system_diagnostics
 from app.core.security import get_current_user
 from app.database.connection import db, DatabaseUnavailableError
+from app.database.indexes import ensure_indexes
 from app.api.routes import (
     auth, jobs, screening, candidates,
     resume_studio, analytics, chatbot,
     linkedin, ml_metrics, market, feedback
 )
+from app.api.v1 import auth as v1_auth, candidates as v1_candidates, privacy as v1_privacy
 
 # Setup logging
 logging.basicConfig(level=logging.INFO)
@@ -37,6 +39,7 @@ logger = logging.getLogger("main")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await ensure_indexes(db)
     yield
     logger.info("Executing graceful shutdown: closing database clients and active connections...")
     if hasattr(db, "client") and db.client:
@@ -81,6 +84,11 @@ app.include_router(linkedin.router)
 app.include_router(ml_metrics.router)
 app.include_router(market.router)
 app.include_router(feedback.router)
+
+# Mount Versioned v1 Routers (Stage 1+)
+app.include_router(v1_auth.router)
+app.include_router(v1_candidates.router)
+app.include_router(v1_privacy.router)
 
 # Root & Health Endpoints for Production Deployment
 @app.get("/")
