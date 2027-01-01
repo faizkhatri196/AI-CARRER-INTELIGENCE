@@ -1,6 +1,6 @@
 from typing import Optional
 from fastapi import APIRouter, Query
-from app.services.job_market_service import job_market_service
+from app.domains.jobs.ingestion import job_ingestion_service
 from ml.rag_retriever import job_rag_retriever
 
 router = APIRouter(prefix="/api/market", tags=["market"])
@@ -10,13 +10,15 @@ router = APIRouter(prefix="/api/market", tags=["market"])
 async def search_live_jobs(
     q: str = Query("", description="Role, skill, or keyword query"),
     location: str = Query("", description="Location filter"),
+    country: Optional[str] = Query(None, description="Country name or ISO-2 code"),
     remote: bool = Query(False, description="Filter remote roles only"),
     employment_type: str = Query("", description="Employment type filter"),
     refresh: bool = Query(False, description="Bypass cache and fetch fresh listings"),
     limit: int = Query(24, ge=1, le=50),
 ):
-    return job_market_service.search_jobs(
+    return await job_ingestion_service.search_live_jobs(
         query=q,
+        country=country,
         location=location,
         remote_only=remote,
         employment_type=employment_type,

@@ -31,7 +31,7 @@ from app.api.routes import (
     resume_studio, analytics, chatbot,
     linkedin, ml_metrics, market, feedback
 )
-from app.api.v1 import auth as v1_auth, candidates as v1_candidates, privacy as v1_privacy
+from app.api.v1 import auth as v1_auth, candidates as v1_candidates, jobs as v1_jobs, privacy as v1_privacy
 
 # Setup logging
 logging.basicConfig(level=logging.INFO)
@@ -88,6 +88,7 @@ app.include_router(feedback.router)
 # Mount Versioned v1 Routers (Stage 1+)
 app.include_router(v1_auth.router)
 app.include_router(v1_candidates.router)
+app.include_router(v1_jobs.router)
 app.include_router(v1_privacy.router)
 
 # Root & Health Endpoints for Production Deployment

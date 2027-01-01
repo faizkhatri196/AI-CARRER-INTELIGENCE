@@ -1,3 +1,3 @@
-from app.api.v1 import auth, candidates, privacy
+from app.api.v1 import auth, candidates, jobs, privacy
 
-__all__ = ["auth", "candidates", "privacy"]
+__all__ = ["auth", "candidates", "jobs", "privacy"]
